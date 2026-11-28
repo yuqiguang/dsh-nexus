@@ -104,6 +104,32 @@ test('full access verification respects an explicit offline contract and allows 
   assert.equal(harness.asked.length, 0);
 });
 
+test('coding uses the native effective directory after a worktree change and cannot resume a task from the old directory', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'nexus-native-directory-'));
+  const worktree = join(root, 'worktree'); await mkdir(worktree);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const harness = coderHarness(undefined, root);
+  let current = root;
+  Object.assign(harness.ctx, { workingDirectory: { get: () => current } });
+  await installCoders(harness.ctx, { roots: [root], defaultCoder: 'claude', securityMode: 'standard', query: async function* ({ options }) {
+    await writeFile(join(options.cwd!, 'result.txt'), current);
+    yield { type: 'system', subtype: 'init', session_id: `session-${current}` };
+    yield { type: 'result', subtype: 'success', result: 'done' };
+  } });
+  const first = await harness.run('coder_task', { description: 'original project', outputs: ['result.txt'] });
+  await harness.jobs[0]!.done;
+  current = worktree;
+  const second = await harness.run('coder_task', { description: 'worktree project', outputs: ['result.txt'] });
+  await harness.jobs[1]!.done;
+  assert.equal(second.cwd, worktree);
+  const record = harness.tasks.get(second.task_id!)!;
+  assert.equal(record.workspace, worktree); assert.equal(record.result!.revision!.cwd, worktree);
+  assert.equal(await readFile(join(root, 'result.txt'), 'utf8'), root);
+  assert.equal(await readFile(join(worktree, 'result.txt'), 'utf8'), worktree);
+  await assert.rejects(harness.run('coder_task', { resume_task_id: first.task_id, continuation: 'continue old directory' }), /当前会话工作区/);
+  assert.equal(harness.jobs.length, 2);
+});
+
 test('task input cannot enable full access and resuming keeps the original mode after settings change', async t => {
   const root = await mkdtemp(join(tmpdir(), 'nexus-mode-resume-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -804,7 +830,7 @@ import type { HabitRule } from '../src/coders/types.js';
 /** Just enough of the plugin context for `installCoders`: tables in memory, tools by name, one job run by hand. */
 function coderHarness(reachUser?: (questions: AskUserQuestionItem[]) => { id: string; selected: string[]; custom?: string }[], sessionWorkspace?: string) {
   const session = sessionWorkspace ? { header: { cwd: sessionWorkspace } } : {};
-  const tables = { tasks: new Map<string, unknown>(), rules: new Map<string, unknown>(), briefs: new Map<string, unknown>() };
+  const tables = { tasks: new Map<string, unknown>(), rules: new Map<string, unknown>(), briefs: new Map<string, unknown>(), actions: new Map<string, unknown>() };
   const tableFor = (records: Map<string, unknown>) => ({
     get: (key: string) => records.get(key), entries: () => [...records.entries()][Symbol.iterator](), keys: () => [...records.keys()][Symbol.iterator](),
     get size() { return records.size; },
@@ -818,7 +844,7 @@ function coderHarness(reachUser?: (questions: AskUserQuestionItem[]) => { id: st
       return next;
     },
   });
-  const domain = { name: 'nexus_coders', global: undefined as never, table: (name: 'tasks' | 'rules' | 'briefs') => tableFor(tables[name]), async close() {} } as unknown as CoderDomain;
+  const domain = { name: 'nexus_coders', global: undefined as never, table: (name: keyof typeof tables) => tableFor(tables[name]), async close() {} } as unknown as CoderDomain;
   const tools = new Map<string, { execute(args: unknown, exec?: unknown): Promise<Record<string, string>> }>();
   const jobs: JobHooks[] = [];
   /** Every set of questions the task put to the user, in order. */
@@ -1368,6 +1394,10 @@ test('coder_task continues a stopped task in its session, keeping its coder, dir
   await assert.rejects(harness.run('coder_task', { description: 'x', cwd: workdir, coder: 'claude', resume_task_id: second }), /续接不能换工具/);
   harness.tasks.set('ct-nosession', { ...task({ id: 'ct-nosession', cwd: workdir, status: 'failed' }) });
   await assert.rejects(harness.run('coder_task', { description: 'x', cwd: workdir, resume_task_id: 'ct-nosession' }), /没有留下 Claude Code 的会话/);
+  const prior = harness.tasks.get(second)!;
+  harness.tasks.set('ct-dependent', { ...prior, id: 'ct-dependent', coderSessionId: 'different-coder-session', dependsOn: [second], status: 'running' });
+  await assert.rejects(harness.run('coder_task', { description: 'change prerequisite', cwd: workdir, resume_task_id: second }), /下游任务活动/);
+  await assert.rejects(harness.run('coder_task', { cwd: workdir, resume_task_id: second, verification_only: true }), /下游任务活动/);
   assert.equal(harness.jobs.length, 2, 'refused continuations start no job');
 });
 

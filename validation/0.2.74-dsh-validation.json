@@ -1,0 +1,179 @@
+{
+  "version": "0.2.74",
+  "milestone": "M1",
+  "sourceCommitBeforeChanges": "b9df812ab2c7058bd45f28c94af9dfb72b140700",
+  "sourceSha256": "ac451864a6bb6a1b6fb9e791a769bf9d798df04f0697c79c0cc89a66a37569df",
+  "sourceHashScope": "sorted git-listed src/, test/, scripts/, locale/, package.json, package-lock.json, tsconfig.json, cordis.patch.yml; path+NUL+bytes+NUL",
+  "sourceDirtyWhenTested": true,
+  "checkedAt": "2026-11-28T16:45:12.189Z",
+  "node": "v24.11.1",
+  "platform": "linux",
+  "primaryHost": "0.2.2-rc.5",
+  "check": "passed",
+  "build": "passed",
+  "tests": {
+    "tests": 932,
+    "pass": 931,
+    "fail": 0,
+    "skipped": 1
+  },
+  "scriptTests": {
+    "tests": 10,
+    "pass": 10,
+    "fail": 0,
+    "skipped": 0
+  },
+  "smoke": {
+    "passed": true,
+    "phases": 25,
+    "checks": 309,
+    "peakRssMiB": 506,
+    "stages": [
+      {
+        "phase": 1,
+        "passed": true,
+        "checks": 14
+      },
+      {
+        "phase": 2,
+        "passed": true,
+        "checks": 6
+      },
+      {
+        "phase": 3,
+        "passed": true,
+        "checks": 15
+      },
+      {
+        "phase": 4,
+        "passed": true,
+        "checks": 6
+      },
+      {
+        "phase": 5,
+        "passed": true,
+        "checks": 9
+      },
+      {
+        "phase": 6,
+        "passed": true,
+        "checks": 9
+      },
+      {
+        "phase": 7,
+        "passed": true,
+        "checks": 23
+      },
+      {
+        "phase": 8,
+        "passed": true,
+        "checks": 21
+      },
+      {
+        "phase": 9,
+        "passed": true,
+        "checks": 21
+      },
+      {
+        "phase": 10,
+        "passed": true,
+        "checks": 4
+      },
+      {
+        "phase": 11,
+        "passed": true,
+        "checks": 12
+      },
+      {
+        "phase": 12,
+        "passed": true,
+        "checks": 44
+      },
+      {
+        "phase": 13,
+        "passed": true,
+        "checks": 15
+      },
+      {
+        "phase": 14,
+        "passed": true,
+        "checks": 16
+      },
+      {
+        "phase": 15,
+        "passed": true,
+        "checks": 7
+      },
+      {
+        "phase": 16,
+        "passed": true,
+        "checks": 6
+      },
+      {
+        "phase": 17,
+        "passed": true,
+        "checks": 15
+      },
+      {
+        "phase": 18,
+        "passed": true,
+        "checks": 13
+      },
+      {
+        "phase": 19,
+        "passed": true,
+        "checks": 5
+      },
+      {
+        "phase": 20,
+        "passed": true,
+        "checks": 8
+      },
+      {
+        "phase": 21,
+        "passed": true,
+        "checks": 24
+      },
+      {
+        "phase": 23,
+        "passed": true,
+        "checks": 2
+      },
+      {
+        "phase": 24,
+        "passed": true,
+        "checks": 6
+      },
+      {
+        "phase": 25,
+        "passed": true,
+        "checks": 4
+      },
+      {
+        "phase": 26,
+        "passed": true,
+        "checks": 4
+      }
+    ],
+    "milestoneChecks": [
+      "native_effective_worktree_coder_output_isolated_from_original",
+      "native_task_page_verification_uses_public_executor_without_coder",
+      "native_task_page_resume_and_cancel_keep_exact_owner_and_coder_session",
+      "native_task_page_duplicate_receipt_does_not_replay_dispatch",
+      "native_task_page_origin_survives_later_desktop_turn",
+      "native_task_revision_captures_git_before_and_after_checks",
+      "native_worktree_action_starts_new_session_at_recorded_commit_without_moving_task",
+      "native_worktree_keeps_original_uncommitted_files"
+    ]
+  },
+  "scope": "Actual DSH host with temporary profile, local model and channel fixtures; official worktree created and task executed inside it.",
+  "skipped": "Official Gemini CLI native protocol check: NEXUS_GEMINI_CLI was not configured; CI prepares the recommended official package.",
+  "notVerified": [
+    "real model accounts",
+    "desktop visual behavior",
+    "real channels",
+    "production servers",
+    "new M1 features on previous hosts"
+  ],
+  "priorCompatibilityBaseline": "validation/0.2.73-dsh-compat.json"
+}

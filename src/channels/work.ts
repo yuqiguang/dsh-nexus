@@ -25,6 +25,7 @@ export class ChannelWork {
   private readonly calls = new Map<string, boolean>();
   private readonly questions = new WeakMap<object, string>();
   private readonly execution = new AsyncLocalStorage<{ owner: string; rootCallId: string; remote: boolean; open: boolean }>();
+  private readonly continuation = new AsyncLocalStorage<{ taskId: string; owner: string; workspace: string; remote: boolean; open: boolean }>();
   private readonly jobs = new Map<string, ChannelJobOrigin>();
   private readonly notices = new Map<string, ChannelJobNotice>();
   private readonly saves = new Set<Promise<void>>();
@@ -35,8 +36,17 @@ export class ChannelWork {
   get(taskId: string) { return this.domain.table('tasks').get(taskId); }
   isRemote(taskId: string, owner: string) { const row = this.get(taskId); return row?.ownerSession === owner && row.remote; }
   async record(taskId: string, session: Session, rootCallId: string, workspace: string) {
+    const prior = this.continuation.getStore();
     await this.domain.table('tasks').put(taskId, { taskId, ownerSession: session.id, workspace, rootCallId,
-      remote: this.remoteCall(session.id, session.snapshotEvents(), rootCallId) });
+      remote: prior?.open && prior.owner === session.id && prior.workspace === workspace
+        ? prior.remote : this.remoteCall(session.id, session.snapshotEvents(), rootCallId) });
+  }
+  /** A task-page operation inherits one checked task's delivery origin, using a fresh native execution. */
+  async withTaskOrigin<T>(taskId: string, owner: string, workspace: string, run: () => Promise<T>): Promise<T> {
+    const row = this.get(taskId);
+    if (row && (row.ownerSession !== owner || row.workspace !== workspace)) throw new Error('task_origin_scope_changed');
+    const scope = { taskId, owner, workspace, remote: row?.remote === true, open: true };
+    try { return await this.continuation.run(scope, run); } finally { scope.open = false; }
   }
   async bindJob(taskId: string, jobId: string) {
     const row = this.get(taskId); if (row) await this.domain.table('tasks').put(taskId, { ...row, jobId });
@@ -83,7 +93,9 @@ export class ChannelWork {
   async withCall<T>(exec: Pick<ToolExecution, 'agent' | 'rootCallId' | 'callId'>, run: () => Promise<T>): Promise<T> {
     if (!exec.agent) return run();
     const key = `${exec.agent.id}:${exec.callId}`, previous = this.calls.get(key);
-    const remote = this.remoteCall(exec.agent.id, exec.agent.session.snapshotEvents(), exec.rootCallId);
+    const prior = this.continuation.getStore();
+    const remote = prior?.open && prior.owner === exec.agent.id ? prior.remote
+      : this.remoteCall(exec.agent.id, exec.agent.session.snapshotEvents(), exec.rootCallId);
     this.calls.set(key, remote);
     const call = { owner: exec.agent.id, rootCallId: exec.rootCallId, remote, open: true };
     try { return await this.execution.run(call, run); } finally {

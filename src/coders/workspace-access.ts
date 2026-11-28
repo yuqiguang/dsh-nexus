@@ -9,6 +9,7 @@ import { CODER_RUNTIME_CALL } from './runtime.js';
 import { CoderQueue } from './queue.js';
 import { isInside } from './rules.js';
 import { workspaceScope } from './verify.js';
+import { sessionDirectory } from '../dsh/working-directory.js';
 
 interface DirectLease { owner: string; agents: Set<string>; scopes: readonly string[]; release: () => void; open: boolean; shares: number; jobs: Set<string> }
 const CODER_CONFLICT = '该工作区正在执行编码任务，未执行本次修改/命令。请先查看 coder_status；需补充编码任务时使用 coder_steer，避免同时修改。';
@@ -116,9 +117,9 @@ export function installWorkspaceAccess(ctx: Context) {
   const access = new WorkspaceAccess();
   // Reject existing conflicts before asking for approval, then reacquire/revalidate at actual execution.
   ctx.on('tools/pre-execute', (exec, next) => access.withTool(exec, next,
-    exec.agent ? ctx.sandboxPolicy?.resolve({ session: exec.agent.session }).workspaceRoot : undefined), { prepend: true });
+    exec.agent ? sessionDirectory(ctx, exec.agent.session) ?? ctx.sandboxPolicy?.resolve({ session: exec.agent.session }).workspaceRoot : undefined), { prepend: true });
   ctx.on('tools/execute', (exec, next) => access.withTool(exec, next,
-    exec.agent ? ctx.sandboxPolicy?.resolve({ session: exec.agent.session }).workspaceRoot : undefined), { prepend: true });
+    exec.agent ? sessionDirectory(ctx, exec.agent.session) ?? ctx.sandboxPolicy?.resolve({ session: exec.agent.session }).workspaceRoot : undefined), { prepend: true });
   ctx.effect(() => ctx.jobs.events?.subscribe({ owners: 'scope' }, event => access.jobEvent(event)));
   ctx.effect(() => () => access.close());
   return access;

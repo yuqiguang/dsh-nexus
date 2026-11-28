@@ -4,6 +4,7 @@ import { act, createElement, type ComponentType } from 'react';
 import { JSDOM } from 'jsdom';
 import { coderTaskPanel, coderTaskRow, dispatchedTaskId, taskAddress, taskIdOf, type TaskApi } from '../src/client/CoderTasks.js';
 import type { TaskDetailView } from '../src/coders/index.js';
+import type { TaskActionInput, TaskActionResult, TaskControlsView } from '../src/coders/controls.js';
 
 const detail = (overrides: Partial<TaskDetailView> = {}): TaskDetailView => ({
   id: 'ct-0000abcd', coder: 'codex', coderName: 'Codex', status: 'running', statusLabel: '运行中', active: true,
@@ -11,6 +12,13 @@ const detail = (overrides: Partial<TaskDetailView> = {}): TaskDetailView => ({
   activity: '执行：npm test', escalations: 0, autoAllowed: 2, decisions: [], trace: [{ at: 1, text: '执行：npm test' }],
   transcript: { entries: [], source: '/home/dev/.codex/sessions/x.jsonl' }, ...overrides,
 });
+
+function controls(overrides: Partial<TaskControlsView['actions']> = {}): TaskControlsView {
+  const enabled = { enabled: true };
+  return { binding: { id: 'ct-0000abcd', ownerSession: 'original-session', cwd: '/home/dev/workspace', workspace: '/home/dev/workspace', version: 'a'.repeat(64) },
+    actions: { cancel: enabled, steer: enabled, resume: enabled, retry: { enabled: false }, verify: enabled, worktree: enabled,
+      'request-commit': enabled, 'request-revert': enabled, ...overrides } };
+}
 
 async function render(t: TestContext, component: ComponentType<never>, props: Record<string, unknown>) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
@@ -121,6 +129,90 @@ test('without the coder\'s log the panel falls back to the supervisor\'s steps',
   assert.match(document.body.textContent!, /没有找到 Codex 的会话记录（t）。下面是监工记下的步骤。/);
   assert.match(document.body.textContent!, /执行：npm test/);
   assert.match(document.body.textContent!, /已运行 12 秒；最近一步在 3 秒前/);
+});
+
+test('task-page cancellation requires an explicit action and duplicate clicks send only one bound request', async t => {
+  const requests: TaskActionInput[] = [];
+  let finish!: (result: TaskActionResult) => void;
+  const doc = await render(t, coderTaskPanel(async () => detail({ ownerSession: 'original-session', controls: controls() }), undefined, undefined, {
+    actionApi: input => { requests.push(input); return new Promise(resolve => { finish = resolve; }); },
+  }) as ComponentType<never>, { useTabInfo: () => ({ tab: { contentId: taskAddress('ct-0000abcd'), visible: true } }) });
+  const click = (label: string) => act(async () => { [...doc.querySelectorAll('button')].find(button => button.textContent === label)!.click(); });
+  await click('取消任务'); assert.equal(requests.length, 0);
+  await act(async () => { const button = [...doc.querySelectorAll('button')].find(button => button.textContent === '确认操作')!; button.click(); button.click(); });
+  assert.equal(requests.length, 1); assert.equal(requests[0]!.action, 'cancel');
+  for (const key of ['ownerSession', 'cwd', 'workspace', 'version'] as const) assert.equal(requests[0]![key], controls().binding[key]);
+  await act(async () => finish({ requestId: requests[0]!.requestId, taskId: requests[0]!.id, action: 'cancel', ok: true, message: '已请求取消，等待停止。' }));
+  assert.match(doc.body.textContent!, /已请求取消，等待停止/);
+});
+
+test('an uncertain task-page action is queried by the original request id without another mutation', async t => {
+  const requests: TaskActionInput[] = [];
+  const receiptRequests: string[] = [];
+  const doc = await render(t, coderTaskPanel(async () => detail({ controls: controls() }), undefined, undefined, {
+    actionApi: async input => { requests.push(input); throw new Error('connection_failed'); },
+    receiptApi: async input => { receiptRequests.push(input.requestId); return { requestId: input.requestId, taskId: input.id, action: 'cancel', ok: true, message: '上次取消已受理。' }; },
+  }) as ComponentType<never>, { useTabInfo: () => ({ tab: { contentId: taskAddress('ct-0000abcd'), visible: true } }) });
+  const click = (label: string) => act(async () => { [...doc.querySelectorAll('button')].find(button => button.textContent === label)!.click(); });
+  await click('取消任务'); await click('确认操作');
+  assert.equal(requests.length, 1); assert.match(doc.body.textContent!, /操作结果尚未确认/);
+  assert.equal(doc.querySelector('form'), null);
+  assert.equal([...doc.querySelectorAll('button')].find(button => button.textContent === '取消任务')!.disabled, true);
+  await click('查询操作回执'); assert.deepEqual(receiptRequests, [requests[0]!.requestId]); assert.equal(requests.length, 1);
+  assert.match(doc.body.textContent!, /上次取消已受理/);
+});
+
+test('the panel keeps original native goal evidence separate from the current goal and opens task files in the original Forge session', async t => {
+  const opened: [string, unknown][] = [];
+  let versionReads = 0;
+  const view = detail({ ownerSession: 'historical-owner', active: false, status: 'completed', controls: controls({ resume: { enabled: false, reason: '目标已更新' } }),
+    nativeGoal: { available: true, relationship: 'replaced', atDispatch: { id: 'old-native', revision: 1, objective: '旧原生目标' },
+      current: { id: 'new-native', revision: 2, objective: '当前原生目标', phase: 'blocked', maxGoalRounds: 12, roundsStarted: 3,
+        blockedReason: { code: 'missing-input', message: '等待测试账号' } } },
+    result: { summary: '完成', changedFiles: ['/project/src/app.ts'], outsideRoots: [], verification: 'passed', verifyOk: true },
+    changes: { status: 'unchecked', message: '检查记录属于旧版本', forge: true, worktrees: true, repositoryRoot: '/project',
+      files: [{ path: '/project/src/app.ts', relativePath: 'src/app.ts' }], pullRequests: [] } });
+  const doc = await render(t, coderTaskPanel(async () => view, undefined, undefined, {
+    openChanges: (address, params) => { opened.push([address, params]); },
+    changesApi: async () => { versionReads++; return { ...view.changes!, status: 'changed', message: '检查后代码已变化，需要复验。' }; },
+  }) as ComponentType<never>, { useTabInfo: () => ({ tab: { contentId: taskAddress(view.id), visible: true } }) });
+  for (const text of ['旧原生目标', '当前原生目标', '所属会话已换成另一个目标', '等待测试账号']) assert.match(doc.body.textContent!, new RegExp(text));
+  assert.equal(versionReads, 0);
+  await act(async () => (doc.querySelector('.nexus-coder-file-link') as HTMLButtonElement).click());
+  assert.deepEqual(opened, [['dsh-resource://forge-changes/historical-owner/local', { path: 'src/app.ts' }]]);
+  await act(async () => [...doc.querySelectorAll('button')].find(button => button.textContent === '核对当前版本')!.click());
+  assert.equal(versionReads, 1); assert.match(doc.body.textContent!, /检查后代码已变化/);
+});
+
+test('project task filters keep owner and native goal revisions and expose actual blocking reasons and source', async t => {
+  const opened: string[] = [];
+  const goal = { id: 'ng', revision: 2, objective: 'current', phase: 'active' as const, maxGoalRounds: 12, roundsStarted: 1 };
+  const base = { ownerSession: 'original-session', coderName: 'Codex', cwd: '/project', updatedAt: 2, dependsOn: [], blockers: [] };
+  const view = detail({ active: false, status: 'completed', project: { workspace: '/project', ownerSession: base.ownerSession,
+    nativeGoal: { available: true, current: goal }, tasks: [
+      { ...base, id: 'ct-00000001', description: 'old version done', status: 'completed', statusLabel: '已结束', active: false, origin: 'channel', nativeGoal: { ...goal, revision: 1 } },
+      { ...base, id: 'ct-00000002', description: 'current queued', status: 'queued', statusLabel: '排队中', active: true, origin: 'desktop', nativeGoal: goal, blockers: ['等待前置任务验证'] },
+      { ...base, id: 'ct-00000003', ownerSession: 'another-owner', description: 'another owner', status: 'running', statusLabel: '运行中', active: true, nativeGoal: goal },
+      { ...base, id: 'ct-00000004', description: 'another goal', status: 'waiting-user', statusLabel: '等待用户回答', active: true,
+        nativeGoal: { ...goal, id: 'different' }, pending: '运行检查', pendingReason: '当前缺少联网授权' },
+    ] } });
+  const doc = await render(t, coderTaskPanel(async () => view, undefined, id => opened.push(id)) as ComponentType<never>,
+    { useTabInfo: () => ({ tab: { contentId: taskAddress(view.id), visible: true } }) });
+  const panel = [...doc.querySelectorAll('details')].find(node => node.querySelector('summary')?.textContent?.startsWith('项目任务'))!;
+  assert.match(panel.textContent!, /来源：手机消息渠道/); assert.match(panel.textContent!, /来源：电脑/);
+  const choose = async (label: string, value: string) => act(async () => {
+    const select = doc.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement;
+    select.value = value; select.dispatchEvent(new doc.defaultView!.Event('change', { bubbles: true }));
+  });
+  await choose('任务目标范围', 'goal');
+  assert.equal(panel.querySelectorAll('li').length, 2); assert.match(panel.textContent!, /ng v1/); assert.match(panel.textContent!, /ng v2/);
+  assert.doesNotMatch(panel.textContent!, /another owner|another goal/);
+  await choose('任务状态筛选', 'active');
+  assert.equal(panel.querySelectorAll('li').length, 1); assert.match(panel.textContent!, /等待前置任务验证/);
+  await act(async () => (panel.querySelector('li button') as HTMLButtonElement).click());
+  assert.deepEqual(opened, ['ct-00000002']);
+  await choose('任务目标范围', 'session'); await choose('任务状态筛选', 'attention');
+  assert.equal(panel.querySelectorAll('li').length, 1); assert.match(panel.textContent!, /当前缺少联网授权/);
 });
 
 test('failed verification shows executed and unexecuted checks separately from the coder report', async t => {

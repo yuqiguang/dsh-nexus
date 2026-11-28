@@ -87,3 +87,30 @@ test('native job notices persist by message identity across job counter reuse, c
   assert.equal(restored.remoteMessage(`${owner}-1`, original), false);
   await restored.close();
 });
+
+test('a checked task-page continuation keeps the prior channel origin with fresh calls and no synthetic turn', async () => {
+  const owner = `nexus-wechat-${'d'.repeat(32)}`;
+  const fixture = channelWorkFixture(), work = fixture.work;
+  const events = workEvents('wechat', true, 'original-phone');
+  const session = { id: owner, snapshotEvents: () => events } as unknown as Session;
+  await work.record('ct-11111111', session, 'original-phone', '/project');
+  events.push(...workEvents('wechat', false, 'new-desktop', 2));
+  const before = structuredClone(events);
+  const exec = { agent: { id: owner, session }, callId: 'fresh-page-call', rootCallId: 'fresh-page-call' } as never;
+  await work.withTaskOrigin('ct-11111111', owner, '/project', () => work.withCall(exec, async () => {
+    assert.equal(work.remoteCall(owner, [], 'fresh-page-call'), true);
+    await work.record('ct-22222222', session, 'fresh-page-call', '/project');
+    work.jobEvent({ type: 'registered', job: { id: 'coder-2', owner } } as never);
+  }));
+  assert.equal(work.isRemote('ct-22222222', owner), true);
+  assert.deepEqual(events, before);
+  assert.equal(work.remoteCall(owner, [], 'fresh-page-call'), false, 'the explicit scope closes with the native call');
+  await work.record('ct-33333333', session, 'fresh-page-call', '/project');
+  assert.equal(work.isRemote('ct-33333333', owner), false, 'a later caller cannot borrow the operation');
+  await assert.rejects(work.withTaskOrigin('ct-11111111', `${owner}-1`, '/project', async () => {}), /scope_changed/);
+  await assert.rejects(work.withTaskOrigin('ct-11111111', owner, '/elsewhere', async () => {}), /scope_changed/);
+  await work.withTaskOrigin('old-task-without-origin', owner, '/project', () => work.withCall(exec, async () => {
+    await work.record('ct-44444444', session, 'fresh-page-call', '/project');
+  }));
+  assert.equal(work.isRemote('ct-44444444', owner), false, 'missing old provenance stays unknown/local');
+});

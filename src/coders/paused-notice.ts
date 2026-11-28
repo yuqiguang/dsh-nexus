@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import type { ToolExecution } from '@deepseek-ai/dsh-tools';
 import type { TaskRecord } from './types.js';
+import { humanTaskContinuation } from './task-action-scope.js';
 
 const READ_TOOLS = new Set(['read', 'glob', 'grep', 'file_find', 'job_list', 'job_output', 'coder_status']);
 
@@ -36,6 +37,6 @@ export function installPausedNoticeGuard(ctx: Context, tasks: () => TaskRecord[]
   ctx.on('tools/pre-execute', async (exec, next) => {
     if (!exec.agent || pausedNoticeRead(exec)) return next();
     const task = pausedNoticeTask(exec.agent.id, exec.agent.session.snapshotEvents(), tasks());
-    return task ? { kind: 'deny', reason: pausedNoticeReason(task) } : next();
+    return task && !humanTaskContinuation(exec, task) ? { kind: 'deny', reason: pausedNoticeReason(task) } : next();
   });
 }

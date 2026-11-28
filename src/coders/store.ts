@@ -6,6 +6,9 @@ import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage
 import { randomBytes } from 'node:crypto';
 import { z, type ZodType } from 'zod';
 import { isActive, type HabitRule, type TaskRecord } from './types.js';
+import { revisionSchema } from './revision.js';
+import { nativeGoalRefSchema } from './native-goal.js';
+import { taskActionReceiptSchema, type TaskActionReceipt } from './controls.js';
 
 const decisionSchema = z.object({
   authorization: z.object({ source: z.literal('native-user-question'), scope: z.literal('once'), taskId: z.string(), ownerSession: z.string(), cwd: z.string(),
@@ -21,6 +24,7 @@ const decisionSchema = z.object({
 });
 
 const resultSchema = z.object({
+  revision: revisionSchema.optional(),
   artifactChecks: z.array(z.object({ path: z.string(), ok: z.boolean(), detail: z.string(), sha256: z.string().optional(), size: z.number().nonnegative().optional() })).optional(),
   execution: z.enum(['completed', 'failed', 'stopped']).optional(),
   verification: z.enum(['passed', 'failed', 'not-run']).optional(),
@@ -36,6 +40,10 @@ const resultSchema = z.object({
 });
 
 export const taskSchema: ZodType<TaskRecord> = z.object({
+  nativeGoal: nativeGoalRefSchema.optional(),
+  startRevision: revisionSchema.optional(),
+  workspace: z.string().optional(),
+  actionRequestId: z.string().optional(),
   outputs: z.array(z.string()).max(100).optional(),
   acceptanceChecks: acceptanceChecksSchema.optional(),
   timing: z.object({ since: z.number(), phase: z.enum(TIMING_PHASES).optional(),
@@ -102,7 +110,8 @@ export const coderDomain = defineDomain({
   name: 'nexus_coders',
   version: 1,
   layout: 'per-record',
-  tables: { tasks: domainTable<string, TaskRecord>(taskSchema), rules: domainTable<string, HabitRule>(ruleSchema) },
+  tables: { tasks: domainTable<string, TaskRecord>(taskSchema), rules: domainTable<string, HabitRule>(ruleSchema),
+    actions: domainTable<string, TaskActionReceipt>(taskActionReceiptSchema) },
 });
 
 export type CoderDomain = Domain<typeof coderDomain>;
@@ -128,6 +137,9 @@ export class CoderStore {
   private get ruleTable() { return this.domain.table('rules'); }
 
   get(id: string): TaskRecord | undefined { return this.tasks.get(id); }
+  action(id: string) { return this.domain.table('actions').get(id); }
+  actions(taskId: string) { return [...this.domain.table('actions').entries()].map(([, action]) => action).filter(action => action.taskId === taskId).sort((a, b) => b.at - a.at); }
+  putAction(action: TaskActionReceipt) { return this.domain.table('actions').put(action.requestId, action); }
 
   list(): TaskRecord[] {
     return [...this.tasks.entries()].map(([, task]) => task).sort((a, b) => b.createdAt - a.createdAt);

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { formatLocal, localDate } from '../assistant/clock.js';
 import { INBOX_DIR, formatBytes } from '../channels/inbox.js';
 import { rank } from '../memory/search.js';
+import { sessionDirectory } from '../dsh/working-directory.js';
 
 /**
  * One file that crossed the channel: sent in by the user (`inbound`, saved
@@ -122,7 +123,7 @@ export interface FileFindDeps { ctx: Context; workspace: string; ledger: FileLed
 
 /** The directory the calling session works in, so files are listed from where the model reads them. */
 function cwdOf(exec: ToolRunContext, deps: FileFindDeps): string {
-  return exec.agent?.session.header.cwd ?? deps.workspace;
+  return exec.agent ? sessionDirectory(deps.ctx, exec.agent.session) ?? deps.workspace : deps.workspace;
 }
 
 /** Renders one list for the model: ledger hits first, then files on disk the ledger does not mention. */

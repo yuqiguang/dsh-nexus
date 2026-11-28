@@ -11,12 +11,14 @@ import { createOutputDecoder, pythonUtf8Output } from './decode.js';
 import type { TaskRecord } from './types.js';
 import { expectedArtifacts, inspectArtifact } from './artifacts.js';
 import type { ArtifactCheck } from './acceptance-checks.js';
+import { revisionEvidence, type RevisionEvidence } from './revision.js';
 
 const run = promisify(execFile);
 
 export class SnapshotError extends Error {}
 
 export interface VerifyResult {
+  revision?: RevisionEvidence;
   artifactChecks?: ArtifactCheck[];
   preflightCheck?: { command: string; ok: boolean; executed: boolean; output: string };
   changedFiles: string[];
@@ -37,6 +39,9 @@ export interface VerifyResult {
 export interface WorkTreeSnapshot {
   kind: 'git' | 'walk';
   head: string;
+  repositoryRoot?: string;
+  branch?: string;
+  indexSha256?: string;
   /** Absolute path → `<status> <mode> <sha256>`, or `<status> gone` for a deleted file; `walk` has no status. */
   files: Map<string, string>;
 }
@@ -107,7 +112,10 @@ async function dirtyFiles(cwd: string, signal?: AbortSignal): Promise<{ top: str
     if (field.length < 4) continue;
     const status = field.slice(0, 2);
     files.push([resolve(top, field.slice(3)), status]);
-    if (status.includes('R') || status.includes('C')) index++;
+    if (status.includes('R') || status.includes('C')) {
+      const previous = fields[++index];
+      if (status.includes('R') && previous) files.push([resolve(top, previous), 'D ']);
+    }
   }
   return { top, files };
 }
@@ -160,14 +168,27 @@ export async function snapshotWorkTree(cwd: string, signal?: AbortSignal, maxFil
   signal = AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(120_000)]);
   const dirty = await dirtyFiles(cwd, signal);
   if (!dirty || await ignoredByGit(cwd, signal)) return { kind: 'walk', head: '', files: await walkFiles(cwd, signal, maxFiles) };
-  const head = await run('git', ['rev-parse', 'HEAD'], { cwd, signal }).then(result => result.stdout.trim(), () => '');
+  const repositoryRoot = await canonical(dirty.top);
+  const [head, branch, index] = await Promise.all([
+    run('git', ['rev-parse', '--verify', 'HEAD'], { cwd, signal }).then(result => result.stdout.trim(), () => ''),
+    run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd, signal }).then(result => result.stdout.trim(), () => ''),
+    run('git', ['ls-files', '--stage', '-z'], { cwd: repositoryRoot, signal, maxBuffer: GIT_BUFFER }).then(result => result.stdout),
+  ]);
+  signal.throwIfAborted();
+  const indexed = new Map<string, string>();
+  for (const entry of index.split('\0').filter(Boolean)) {
+    const separator = entry.indexOf('\t');
+    if (separator < 0) throw new SnapshotError('Git 暂存区清单格式不可用。');
+    const path = resolve(repositoryRoot, entry.slice(separator + 1));
+    indexed.set(path, `${indexed.get(path) ?? ''}${entry.slice(0, separator)}\n`);
+  }
   const files = new Map<string, string>();
   for (const [path, status] of dirty.files) {
     if (files.size >= maxFiles) throw new SnapshotError(`Git 改动超过 ${maxFiles} 个文件，无法完整核验。`);
     const info = await fingerprint(path, signal);
-    files.set(path, `${status} ${info}`);
+    files.set(path, `${status} ${info} index:${indexed.get(path) ?? 'absent'}`);
   }
-  return { kind: 'git', head, files };
+  return { kind: 'git', head, files, repositoryRoot, branch, indexSha256: createHash('sha256').update(index).digest('hex') };
 }
 
 /**
@@ -175,8 +196,8 @@ export async function snapshotWorkTree(cwd: string, signal?: AbortSignal, maxFil
  * no notion of dirty, so nothing does. With one, a file counts when it is dirty now and was clean or different at dispatch, or when
  * it is in a commit the task made; in a walked directory, when it is new, different, or gone.
  */
-export async function changedFiles(cwd: string, baseline?: WorkTreeSnapshot, signal?: AbortSignal): Promise<string[]> {
-  const now = await snapshotWorkTree(cwd, signal);
+export async function changedFiles(cwd: string, baseline?: WorkTreeSnapshot, signal?: AbortSignal, current?: WorkTreeSnapshot): Promise<string[]> {
+  const now = current ?? await snapshotWorkTree(cwd, signal);
   if (!baseline) return now.kind === 'git' ? [...now.files.keys()] : [];
   if (now.kind !== baseline.kind) {
     if (baseline.kind === 'walk') {
@@ -185,6 +206,7 @@ export async function changedFiles(cwd: string, baseline?: WorkTreeSnapshot, sig
     }
     throw new SnapshotError('Git 工作区结构发生变化，无法可靠比较改动。');
   }
+  if (baseline.repositoryRoot && now.repositoryRoot !== baseline.repositoryRoot) throw new SnapshotError('Git 项目根目录已改变，无法可靠比较改动。');
   const changed = new Set([...now.files].filter(([path, fingerprint]) => baseline.files.get(path) !== fingerprint).map(([path]) => path));
   for (const path of baseline.files.keys()) if (!now.files.has(path)) changed.add(path);
   if (now.kind === 'walk') {
@@ -280,7 +302,9 @@ export async function verifyTask(task: Pick<TaskRecord, 'cwd' | 'verify' | 'veri
     result.verifyExecuted = result.verifyExecuted || !signal?.aborted;
     result.verifyOutput = [result.verifyOutput, ...checks.map(check => `文件 ${check.path}：${check.ok ? '已核验' : '未通过'}；${check.detail}`)].filter(Boolean).join('\n');
   }
-  const files = await changedFiles(task.cwd, baseline, signal);
+  const current = await snapshotWorkTree(task.cwd, signal);
+  result.revision = revisionEvidence(current, task.cwd);
+  const files = await changedFiles(task.cwd, baseline, signal, current);
   result.changedFiles = files; result.outsideRoots = files.filter(file => !roots.some(root => isInside(root, file)));
   if (baseline?.head) {
     const commits = await run('git', ['rev-list', '--max-count=50', `${baseline.head}..HEAD`], { cwd: task.cwd, signal }).then(result => result.stdout.trim().split('\n').filter(hash => /^[a-f0-9]{40,64}$/.test(hash)), () => []);

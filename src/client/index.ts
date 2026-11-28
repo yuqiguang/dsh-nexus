@@ -22,7 +22,7 @@ import { TASK_RESOURCE, TASK_TAB_ID, TASK_TAB_KIND, coderTaskPanel, coderTaskRow
  * dsh-client-ui-sidebar-right and dsh-client-ui-tool makes tsc outgrow the 384 MiB heap the build runs in.
  */
 interface TaskSeats {
-  sidebarRight: { openResource(address: string): void };
+  sidebarRight: { openResource(address: string, options?: { params: { path: string } }): void };
   sidebarRightTabs: { register(definition: { id: string; kind: string; patterns: string[]; priority: 'extension'; title(address: string): string }): () => void };
   slots: TaskSlots;
 }
@@ -76,7 +76,9 @@ export function apply(ctx: Context): void {
       ui?.openSession(id);
     };
     seats.slots.inject('sidebar.right.pane.tab', () => seats.slots.register({ name: 'sidebar.right.pane.tab', key: TASK_TAB_ID },
-      coderTaskPanel(undefined, openSession, id => seats.sidebarRight.openResource(taskAddress(id)))));
+      coderTaskPanel(undefined, openSession, id => seats.sidebarRight.openResource(taskAddress(id)), {
+        openChanges: (address, params) => seats.sidebarRight.openResource(address, params ? { params } : undefined),
+      })));
     seats.slots.inject('tool.call.toolview', () => seats.slots.register({ name: 'tool.call.toolview', key: 'coder_task' },
       coderTaskRow(address => seats.sidebarRight.openResource(address), undefined, false)));
   });

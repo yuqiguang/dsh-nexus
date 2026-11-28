@@ -1,6 +1,6 @@
 {
   "name": "dsh-nexus",
-  "version": "0.2.73",
+  "version": "0.2.74",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",

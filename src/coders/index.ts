@@ -17,7 +17,7 @@ import { taskProcessArgv } from './process.js';
 import { ActiveBudget } from './budget.js';
 import { RetryProgressGuard, type RETRY_PROGRESS_LIMITS } from './retry-progress.js';
 import { failureLabel, resumeTransient, retryText, type CoderRun, type RetryNotice, type TaskRetry, type waitForRetry } from './retry.js';
-import { assertRetry, recoveryReport, taskRecovery, type TaskRecoveryView } from './recovery.js';
+import { assertNoActiveDependents, assertRetry, recoveryReport, taskRecovery, type TaskRecoveryView } from './recovery.js';
 import { proseVerify, resolvePlanStep } from './plan.js';
 import { unlistedCheckCommands, acceptanceChecksParameter, resolveAcceptanceChecks } from './acceptance-checks.js';
 import { approvalProvenance } from './approval-provenance.js';
@@ -65,6 +65,13 @@ import { CODER_NAMES, isActive, type CoderDecision, type CoderKind, type CoderRe
 import { coderHomes, taskTranscript, type Transcript } from './transcript.js';
 import { SnapshotError, snapshotWorkTree, workspaceScope, verifyTask, verifyCommandWords, type WorkTreeSnapshot } from './verify.js';
 import { requireWindowsFirewall } from './windows-firewall.js';
+import { TaskControls, type TaskControlsView, type TaskActionReceipt } from './controls.js';
+import { goalRef, goalRelationship, liveNativeGoal, readNativeGoal, type NativeGoalState } from './native-goal.js';
+import { revisionEvidence } from './revision.js';
+import { taskChanges, type TaskChangesView } from './task-changes.js';
+import type { TaskSummary } from './presentation.js';
+import { humanTaskActionRequestId } from './task-action-scope.js';
+import { readSessionDirectory, sessionDirectory } from '../dsh/working-directory.js';
 import { windowsSandbox, windowsVerifyArgv, windowsVerifyExecutable } from './windows-sandbox.js';
 
 declare module '@deepseek-ai/dsh-jobs' {
@@ -116,6 +123,12 @@ export interface CodersConfig {
 
 /** What the task panel shows: the task record, rendered for reading, and the coder's own log of the same span. */
 export interface TaskDetailView {
+  controls?: TaskControlsView;
+  actionReceipts?: TaskActionReceipt[];
+  nativeGoal?: NativeGoalState & { atDispatch?: TaskRecord['nativeGoal']; relationship: ReturnType<typeof goalRelationship> };
+  startRevision?: TaskRecord['startRevision'];
+  changes?: TaskChangesView;
+  project?: TaskProjectView;
   channelWarning?: string;
   id: string;
   ownerSession?: string;
@@ -147,6 +160,9 @@ export interface TaskDetailView {
   result?: TaskRecord['result'];
   transcript: Transcript;
 }
+
+export interface TaskProjectView { ownerSession: string; workspace: string; nativeGoal: NativeGoalState;
+  tasks: (TaskSummary & { cwd: string; dependsOn: string[]; blockers: string[]; origin?: 'channel' | 'desktop' | 'unknown'; nativeGoal?: TaskRecord['nativeGoal']; verification?: 'passed' | 'failed' | 'not-run' })[] }
 
 const OUTPUT_LIMIT_BYTES = 16 * 1024;
 const STATUS_LABEL: Record<TaskRecord['status'], string> = {
@@ -329,7 +345,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
   };
   const scopeFor = (session: Session) => {
     const policy = ctx.sandboxPolicy?.resolve({ session });
-    return coderWorkspace({ workspace: session.header?.cwd ?? policy?.workspaceRoot, mode: policy?.mode, roots: currentRoots(),
+    return coderWorkspace({ workspace: sessionDirectory(ctx, session) ?? policy?.workspaceRoot, mode: policy?.mode, roots: currentRoots(),
       restrictRoots: !!config.manager?.current()?.roots?.length || config.restrictRoots === true });
   };
   const currentDefault = (): CoderKind => config.manager?.current()?.defaultCoder ?? config.defaultCoder ?? 'codex';
@@ -359,6 +375,24 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
   const baselineOf = new Map<string, WorkTreeSnapshot>();
   /** Running tasks: where their steps go, and for Codex a way to talk to it mid-turn. */
   const liveOf = new Map<string, { record(text: string): void; steer?: CodexHooks['steer'] }>();
+  const currentBriefOf = (task: TaskRecord) => {
+    try { return task.brief ? briefs.get(task.brief.id, task.ownerSession) : undefined; } catch { return undefined; }
+  };
+  const taskControls = new TaskControls(ctx, store, { signal: shutdown.signal, channelWork: config.channelWork,
+    brief: currentBriefOf, scope: scopeFor, steer: task => !!liveOf.get(task.id)?.steer });
+  const nativeActivity = (task: TaskRecord) => {
+    try { if (isActive(task) && task.jobId && typeof ctx.jobs.get === 'function') return ctx.jobs.get(task.jobId as Parameters<typeof ctx.jobs.get>[0], task.ownerSession as SessionId).progress ?? currentActivity(task); }
+    catch { /* The saved status remains readable when the native job is no longer available. */ }
+    return currentActivity(task);
+  };
+  const projectView = (ownerSession: string, workspace: string, nativeGoal: NativeGoalState): TaskProjectView => {
+    const records = store.list();
+    return { ownerSession, workspace, nativeGoal,
+      tasks: records.filter(task => taskControls.workspace(task) === workspace).slice(0, 100).map(task => ({ ...taskSummary(task, nativeActivity(task)),
+        origin: config.channelWork?.get(task.id)?.ownerSession === task.ownerSession ? config.channelWork.get(task.id)!.remote ? 'channel' : 'desktop' : 'unknown',
+        cwd: task.cwd, dependsOn: task.dependsOn ?? [], blockers: taskRecovery(task, records, currentBriefOf(task)).blockers,
+        ...(task.nativeGoal ? { nativeGoal: task.nativeGoal } : {}), ...(task.result?.verification ? { verification: task.result.verification } : {}) })) };
+  };
   const safetyReviewer = config.safetyReviewer ?? nativeSafetyReviewer(ctx, record => store.auditReview(record));
   const reviewQueue = new CoderQueue(1);
   const reviewCache = new ReviewCache();
@@ -853,7 +887,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         execution: outcome.status === 'completed' ? 'completed' : outcome.status === 'failed' ? 'failed' : 'stopped',
         verification: verify.verifyOk === undefined || verify.verifyExecuted === false ? 'not-run' : verify.verifyOk ? 'passed' : 'failed',
         ...(preflightCheck ? { preflightCheck } : {}),
-        changedFiles: verify.changedFiles, ...(verify.commits ? { commits: verify.commits } : {}), outsideRoots: verify.outsideRoots,
+        changedFiles: verify.changedFiles, ...(verify.revision ? { revision: verify.revision } : {}), ...(verify.commits ? { commits: verify.commits } : {}), outsideRoots: verify.outsideRoots,
         ...(verify.verifyOk !== undefined ? { verifyOk: verify.verifyOk } : {}),
         ...(verify.verifyOutput !== undefined ? { verifyOutput: verify.verifyOutput } : {}),
         ...(verify.verifyChecks ? { verifyChecks: verify.verifyChecks } : {}),
@@ -904,7 +938,9 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         const baseline = await snapshotWorkTree(cwd, signal);
         signal.throwIfAborted();
         if (baseline) baselineOf.set(task.id, baseline);
-        const running = await store.update(task.id, () => ({ status: 'running', startedAt: Date.now() }));
+        const nativeOwner = ctx.agents?.get(task.ownerSession as SessionId);
+        if (task.nativeGoal && !task.verificationOnly && nativeOwner && goalRelationship(task.nativeGoal, liveNativeGoal(ctx, nativeOwner)) !== 'same') throw new DependencyError('原生目标版本已更新，本任务未启动；请先核对目标。');
+        const running = await store.update(task.id, () => ({ status: 'running', startedAt: Date.now(), startRevision: revisionEvidence(baseline, cwd) }));
         signal.throwIfAborted();
         runner = runJob(running, query, effective, roots, session, job);
         return await runner.done;
@@ -981,6 +1017,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
           if (store.list().some(item => sameChat(item.ownerSession, previous.ownerSession) && (item.replaces ?? item.resumedFrom) === previous.id)) throw new Error('该任务已有后续执行，请读取最新任务后再恢复。');
           if (isActive(previous) || store.active().some(item => item.coder === previous.coder && item.coderSessionId && item.coderSessionId === previous.coderSessionId)) throw new Error('该编码会话已有运行或排队任务，请等待它结束。');
           if (args.retry_task_id) assertRetry(previous, store.list());
+          else assertNoActiveDependents(previous, store.list());
           if (!previous.coderSessionId && !args.retry_task_id && !args.verification_only) throw new Error(`任务 ${previous.id} 没有留下 ${CODER_NAMES[previous.coder]} 的会话，不能续接，请重新派发。`);
           if (resolve(previous.cwd) !== cwd) throw new Error(`续接必须在原任务的目录里：${previous.cwd}`);
           if (args.coder && args.coder !== previous.coder) throw new Error(`任务 ${previous.id} 用的是 ${CODER_NAMES[previous.coder]}，续接不能换工具。`);
@@ -1067,13 +1104,15 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         await mkdir(cwd, { recursive: true });
         if (await canonical(cwd) !== cwd || !(await stat(cwd)).isDirectory()) throw new Error('创建项目目录时工作区发生变化，请重新检查。');
         if (brief) { await briefs.bindDirectory(brief.id, exec.agent.id, brief.revision, cwd); brief = { ...brief, cwd: briefs.get(brief.id, exec.agent.id).cwd }; }
-        const task: TaskRecord = { id: taskId, ...(args.verification_only ? { verificationOnly: true } : {}), ...(planned ? { planStep: planned.step.id } : {}), ...(brief ? { brief } : {}), ...(dependsOn.length ? { dependsOn } : {}), coder, description, ...(continuation ? { continuation } : {}), ...(preflight ? { preflight } : {}), cwd, permissions,
+        const nativeGoal = previous ? previous.nativeGoal : goalRef(liveNativeGoal(ctx, exec.agent));
+        const actionRequestId = humanTaskActionRequestId(exec.agent.id, previous?.id);
+        const task: TaskRecord = { id: taskId, workspace: scope.workspace, ...(actionRequestId ? { actionRequestId } : {}), ...(nativeGoal ? { nativeGoal } : {}), ...(args.verification_only ? { verificationOnly: true } : {}), ...(planned ? { planStep: planned.step.id } : {}), ...(brief ? { brief } : {}), ...(dependsOn.length ? { dependsOn } : {}), coder, description, ...(continuation ? { continuation } : {}), ...(preflight ? { preflight } : {}), cwd, permissions,
           ...(outputs.length ? { outputs } : {}), ...(acceptanceChecks?.length ? { acceptanceChecks } : {}),
           ...(verify || preflight ? { ...(verify ? { verify } : {}), ...(verifyCommands?.length ? { verifyCommands } : {}), verifyCwd, verifyNetwork } : {}), status: 'queued', ownerSession: exec.agent.id, createdAt: now, updatedAt: now,
           ...(previous ? { resumedFrom: previous.id, ...(previous.coderSessionId ? { coderSessionId: previous.coderSessionId } : {}), ...(args.retry_task_id ? { replaces: previous.id } : {}) } : {}), escalations: 0, decisions: [] };
         projectRulesOf.set(task.id, await projectRules(cwd, roots));
         rootsOf.set(task.id, permissions.writableRoots);
-        await config.channelWork?.record(task.id, exec.agent.session, exec.rootCallId ?? exec.callId, await canonical(exec.agent.session.header.cwd ?? cwd));
+        await config.channelWork?.record(task.id, exec.agent.session, exec.rootCallId ?? exec.callId, scope.workspace);
         await store.put(task);
         let jobId: string;
         try {
@@ -1214,7 +1253,22 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     },
   })));
 
-  config.registerRpc?.('nexus-coder-tasks', ['get', 'list', 'notice'], async (method, payload) => {
+  config.registerRpc?.('nexus-coder-tasks', ['get', 'list', 'notice', 'action', 'action-receipt', 'changes', 'project'], async (method, payload) => {
+    if (method === 'action') return taskControls.handle(payload);
+    if (method === 'action-receipt') return taskControls.receipt(payload);
+    if (method === 'changes') {
+      const id = payload && typeof payload === 'object' ? (payload as { id?: unknown }).id : undefined;
+      const task = typeof id === 'string' ? store.get(id) : undefined;
+      if (!task) throw new ChannelError('task_not_found');
+      return taskChanges(ctx, task, shutdown.signal, true);
+    }
+    if (method === 'project') {
+      const owner = payload && typeof payload === 'object' ? (payload as { ownerSession?: unknown }).ownerSession : undefined;
+      if (typeof owner !== 'string' || !owner || owner.length > 200) throw new ChannelError('invalid_request');
+      const cwd = await readSessionDirectory(ctx, owner, shutdown.signal);
+      if (!cwd) throw new ChannelError('task_project_unavailable');
+      return projectView(owner, await canonical(cwd), await readNativeGoal(ctx, owner, shutdown.signal));
+    }
     if (method === 'list' || method === 'notice') {
       const { ownerSession, seq } = (payload && typeof payload === 'object' ? payload : {}) as { ownerSession?: unknown; seq?: unknown };
       if (typeof ownerSession !== 'string' || !ownerSession || ownerSession.length > 200) throw new ChannelError('invalid_request');
@@ -1230,7 +1284,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
       let viewerWorkspace = '';
       if (config.channelWork) {
         try {
-          const cwd = (await ctx.sessionPersistence.stat(ownerSession as SessionId, { signal: shutdown.signal }))?.header.cwd;
+          const cwd = await readSessionDirectory(ctx, ownerSession, shutdown.signal);
           if (cwd) viewerWorkspace = await canonical(cwd);
         }
         catch { /* A missing or inaccessible viewer cannot borrow historical tasks. */ }
@@ -1261,14 +1315,19 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     const effective = brief === true || savedHomes ? undefined : await runtime(task.permissions?.securityMode);
     const homes = savedHomes ?? (!effective ? { codex: [], claude: [], gemini: [] } : coderHomes({ ...('error' in effective.codex ? {} : { codex: effective.codex.env }), ...('error' in effective.claude ? {} : { claude: effective.claude.env }),
       ...(effective.gemini && !('error' in effective.gemini) ? { gemini: effective.gemini.env } : {}) }));
+    const nativeGoal = brief === true ? undefined : await readNativeGoal(ctx, task.ownerSession, shutdown.signal);
     return {
+      ...(nativeGoal ? { nativeGoal: { ...nativeGoal, ...(task.nativeGoal ? { atDispatch: task.nativeGoal } : {}), relationship: goalRelationship(task.nativeGoal, nativeGoal) },
+        controls: taskControls.view(task, nativeGoal), actionReceipts: taskControls.receipts(task),
+        ...(task.startRevision ? { startRevision: task.startRevision } : {}), changes: await taskChanges(ctx, task, shutdown.signal),
+        project: projectView(task.ownerSession, taskControls.workspace(task), nativeGoal) } : {}),
       ...(task.status === 'waiting-user' ? { channelWarning: config.notifier?.interactionWarning?.(task.ownerSession) } : {}),
       id: task.id, ownerSession: task.ownerSession, ...(goal ? { goal } : {}), coder: task.coder, coderName: CODER_NAMES[task.coder], status: task.status, statusLabel: taskStatusLabel(task), active: isActive(task),
       ...(brief === true ? {} : { recovery: taskRecovery(task, store.list(), currentBrief) }),
       description: task.description, ...(task.brief ? { brief: task.brief } : {}), ...(task.planStep ? { planStep: task.planStep } : {}), cwd: task.cwd, ...(task.permissions ? { permissionDescription: permissionSummary(task.permissions) } : {}), ...(task.stopReason ? { stopReason: task.stopReason } : {}), createdAt: task.createdAt, updatedAt: task.updatedAt,
       ...(task.dependsOn?.length ? { dependsOn: task.dependsOn } : {}),
       ...(task.resumedFrom ? { resumedFrom: task.resumedFrom } : {}), ...(isActive(task) ? { runningFor: runningFor(task) } : {}),
-      ...(currentActivity(task) ? { activity: currentActivity(task)! } : {}),
+      ...(nativeActivity(task) ? { activity: nativeActivity(task)! } : {}),
       ...(task.retry ? { retry: task.retry } : {}),
       ...(task.status === 'waiting-user' && task.pending ? { pending: { at: task.pending.at, summary: task.pending.summary, ...(task.pending.reason ? { reason: task.pending.reason } : {}), ...(task.pending.detail ? { detail: task.pending.detail } : {}) } } : {}),
       escalations: task.escalations, autoAllowed: task.autoAllowed ?? 0, decisions: task.decisions.map(describeDecision), trace: task.trace ?? [],

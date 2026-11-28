@@ -104,11 +104,16 @@ export function assertRetry(previous: TaskRecord, records: TaskRecord[]): void {
   if (isActive(previous)) throw new Error('任务尚未停止，不能重试。');
   if (dependencyPassed(previous)) throw new Error('任务已验证通过，请保留结果；需求变化时修改计划。');
   if (records.some(task => sameChat(task.ownerSession, previous.ownerSession) && (task.replaces ?? task.resumedFrom) === previous.id)) throw new Error('该任务已有后续执行，请读取最新任务后再恢复。');
+  assertNoActiveDependents(previous, records);
+}
+
+/** Revising or rechecking a prerequisite must not overlap its active consumers. */
+export function assertNoActiveDependents(previous: TaskRecord, records: TaskRecord[]): void {
   const affected = new Set([previous.id]);
   let changed = true;
   while (changed) {
     changed = false;
     for (const task of records) if (sameChat(task.ownerSession, previous.ownerSession) && !affected.has(task.id) && task.dependsOn?.some(id => affected.has(id))) { affected.add(task.id); changed = true; }
   }
-  if (records.some(task => task.id !== previous.id && affected.has(task.id) && isActive(task))) throw new Error('仍有下游任务活动，请先停止受影响任务再重试。');
+  if (records.some(task => task.id !== previous.id && affected.has(task.id) && isActive(task))) throw new Error('仍有下游任务活动，请先停止受影响任务再继续。');
 }

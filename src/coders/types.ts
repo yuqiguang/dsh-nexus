@@ -5,6 +5,8 @@ import type { TaskPermissions } from './permissions.js';
 import type { ReviewAudit } from './review.js';
 import type { ApprovalProvenance } from './approval-provenance.js';
 import type { AcceptanceCheck, ArtifactCheck } from './acceptance-checks.js';
+import type { RevisionEvidence } from './revision.js';
+import type { NativeGoalRef } from './native-goal.js';
 /** Coder-agnostic request, decision, and task shapes. Adapters normalize into these; the decider only sees these. */
 
 export type CoderKind = 'claude' | 'codex' | 'gemini';
@@ -88,6 +90,7 @@ export interface DecisionRecord {
 export type TaskStatus = 'queued' | 'running' | 'waiting-user' | 'verifying' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
 export interface TaskResult {
+  revision?: RevisionEvidence;
   artifactChecks?: ArtifactCheck[];
   summary: string;
   changedFiles: string[];
@@ -103,6 +106,13 @@ export interface TaskResult {
 }
 
 export interface TaskRecord {
+  /** Exact native goal at initial dispatch; continuations keep it even if the session now has another goal. */
+  nativeGoal?: NativeGoalRef;
+  workspace?: string;
+  /** Receipt identity for a user task-page dispatch; never an execution or approval token. */
+  actionRequestId?: string;
+  /** Taken after queue admission, immediately before execution. */
+  startRevision?: RevisionEvidence;
   /** Explicit expected files and per-criterion checks; presentation never counts as verification. */
   outputs?: string[];
   acceptanceChecks?: AcceptanceCheck[];
