@@ -18,7 +18,8 @@ import { installCoders, type TaskDetailView } from '../src/coders/index.js';
 import type { ClaudeQuery, ClaudeStreamMessage } from '../src/coders/claude.js';
 import { installBridge } from '../src/dsh/bridge.js';
 import { sessionIdFor, type ChannelTransport, type InboundMessage } from '../src/channels/protocol.js';
-import { until } from './helpers.js';
+import { until, smokeTool } from './helpers.js';
+import { inspectSession } from '../src/dsh/history.js';
 
 export const name = 'nexus-coder-smoke';
 export const inject = ['llm', 'sessionController', 'sessions', 'sessionPersistence', 'tools', 'sandboxPolicy', 'sandbox', 'web', 'agents', 'userQuestions',
@@ -57,6 +58,7 @@ class FixtureModel extends LlmAdapter {
   }
   emptyReviewNext = false;
   nativeJobReplies = false;
+  nativeJobCalls = 0;
   errors: string[] = [];
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     try { yield* this.script(options); }
@@ -82,7 +84,24 @@ class FixtureModel extends LlmAdapter {
     const prompt = [options.system ?? '', ...options.messages.flatMap(message => message.content.flatMap(block =>
       block.type === 'text' ? [block.text] : []))].join('\n');
     assert.match(prompt, /用 coder_task[^\n]*本机编码工具/, 'system prompt must describe coder_task');
-    if (this.nativeJobReplies) { yield* this.text('原生后台命令已结束。'); return; }
+    if (this.nativeJobReplies) {
+      const step = this.nativeJobCalls++;
+      if (step === 0) {
+        assert.ok(options.messages.some(message => message.role === 'user' && message.content.some(block =>
+          block.type === 'text' && block.text.includes('运行本地后台任务'))));
+        yield* this.toolCall('smoke-native-background', 'bash', { command: 'node background-fixture.cjs',
+          description: 'Local background lifecycle fixture', run_in_background: true });
+      } else if (step === 1) {
+        assert.match(toolResultText(options, 'smoke-native-background'), /started background job bash-/);
+        yield* this.text('本地后台任务已启动。');
+      } else {
+        assert.equal(step, 2);
+        assert.ok(options.messages.some(message => message.role === 'user' && message.source?.kind !== 'user' &&
+          message.content.some(block => block.type === 'text' && block.text.includes('background job bash-'))));
+        yield* this.text('原生后台命令已结束。');
+      }
+      return;
+    }
     const step = this.calls++;
     if (step === 0) {
       yield* this.toolCall('brief', 'coder_brief', { action: 'save', objective: '检查目录并准备后续工作', constraints: '不修改已有文件', acceptance: ['目录检查通过', '后续业务验收'] });
@@ -230,11 +249,11 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.equal(claude.started, 1);
     const [task] = store.list();
     assert.ok(task);
-    const blocked = await ctx.tools.execute({ name: 'write', arguments: { file_path: join(task.cwd, 'blocked-direct.txt'), content: 'must not be written' },
+    const blocked = await smokeTool(ctx, { name: 'write', arguments: { file_path: join(task.cwd, 'blocked-direct.txt'), content: 'must not be written' },
       agent, callId: ToolCallId('smoke-conflicting-write'), signal: new AbortController().signal });
     assert.equal(blocked.isError, true);
     assert.match(JSON.stringify(blocked.content), /工作区正在执行/);
-    const readable = await ctx.tools.execute({ name: 'read', arguments: { file_path: join(task.cwd, 'README.md') },
+    const readable = await smokeTool(ctx, { name: 'read', arguments: { file_path: join(task.cwd, 'README.md') },
       agent, callId: ToolCallId('smoke-read-during-coder'), signal: new AbortController().signal });
     assert.equal(readable.isError, false, 'native reads remain usable during coder work');
     assert.equal(task.status, 'running');
@@ -310,7 +329,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     const taskList = await readTask('list', { ownerSession: sessionId }) as TaskSummary[];
     const placed = taskList.find(item => item.id === done.id)!;
     assert.ok(placed.completionNotice, 'native completion event links the task card');
-    const nativeHistory = await ctx.sessionController.inspect(sessionId);
+    const nativeHistory = await inspectSession(ctx, sessionId, new AbortController().signal);
     const nativeNotice = nativeHistory.events.find(event => event.seq === placed.completionNotice!.seq)!;
     assert.equal(nativeNotice.type, 'user/message');
     assert.equal((await readTask('notice', { ownerSession: sessionId, seq: nativeNotice.seq }) as TaskSummary).id, done.id);
@@ -346,11 +365,12 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.ok(nativeNotice.type === 'user/message' && channelWork.remoteMessage(sessionId, nativeNotice.data), 'native completion label resolves the original task');
     model.nativeJobReplies = true;
     await writeFile(join(task.cwd, 'background-fixture.cjs'), 'const fs=require("node:fs"); const timer=setInterval(()=>{if(fs.existsSync("background-release")){clearInterval(timer);process.exit(0);}},20);setTimeout(()=>process.exit(1),10000);');
-    const background = await ctx.tools.execute({ name: 'bash', arguments: { command: 'node background-fixture.cjs', description: 'Local background lifecycle fixture', run_in_background: true },
-      agent, callId: ToolCallId('smoke-native-background'), rootCallId: ToolCallId(channelWork.get(task.id)!.rootCallId), signal: new AbortController().signal });
-    assert.equal(background.isError, false, JSON.stringify(background.content));
+    await bridge.receive(inbound('native-background', '运行本地后台任务'));
+    await agent.whenIdle();
+    await bridge.drain();
+    assert.ok(texts.includes('本地后台任务已启动。'), 'the phone request starts the job through the native model tool pipeline');
     // The session's own background job does not lock the session out; coders and other sessions stay excluded (coder-workspace-access tests).
-    const beside = await ctx.tools.execute({ name: 'write', arguments: { file_path: join(task.cwd, 'beside-background.txt'), content: 'own session' },
+    const beside = await smokeTool(ctx, { name: 'write', arguments: { file_path: join(task.cwd, 'beside-background.txt'), content: 'own session' },
       agent, callId: ToolCallId('smoke-background-write'), signal: new AbortController().signal });
     assert.equal(beside.isError, false, JSON.stringify(beside.content));
     await writeFile(join(task.cwd, 'background-release'), 'release');
@@ -358,6 +378,8 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     await agent.whenIdle(); await bridge.drain();
     const bashNotice = agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && (event.data.source as { kind: string }).kind === 'tool-jobs' && JSON.stringify(event.data.content).includes('background job bash-'))!;
     assert.ok(bashNotice.type === 'user/message' && channelWork.remoteMessage(sessionId, bashNotice.data), 'generic native jobs inherit their exact remote execution origin');
+    assert.ok(texts.includes('原生后台命令已结束。'), 'the phone receives the native job completion reply');
+    assert.equal(model.nativeJobCalls, 3);
     await bridge.close();
     await channelWork.close();
     const restoredWork = await ChannelWork.open(ctx.storageDomain);

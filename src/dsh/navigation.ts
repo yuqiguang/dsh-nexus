@@ -12,6 +12,14 @@ const modelName = (model: ModelSelection) => `${safe(model.provider)}/${safe(mod
 const MODEL_NOTICE = '只切换聊天助手；已派发的编码任务不变。DSH 同时会保存新会话的默认模型。';
 const BUSY = '当前或目标会话仍在执行、等待审批或回答，请先完成或取消后再切换。';
 
+/** Host reminder edits park an informational next-step notice without waking work. */
+function actionableStep(message: unknown): boolean {
+  if (!message || typeof message !== 'object') return true;
+  const value = message as { source?: { kind?: unknown }; content?: unknown };
+  return !(value.source?.kind === 'schedule' && Array.isArray(value.content) && value.content.some(part =>
+    part?.type === 'text' && typeof part.text === 'string' && part.text.startsWith('[SCHEDULE CHANGE]\n')));
+}
+
 /** Explicit channel controls over native cold reads and model selection; never rebuilds or replays history. */
 export class ChannelNavigation {
   private readonly modelMenus = new Map<string, { at: number; choices: ModelSelection[] }>();
@@ -34,7 +42,11 @@ export class ChannelNavigation {
   private async idle(row: SessionSummary | undefined): Promise<boolean> {
     if (!row) return true;
     const inbox = row.projections?.values.inbox;
-    if (row.running || inbox?.['next-turn'].length || inbox?.['next-step'].length) return false;
+    const live = this.ctx.agents?.get(row.sessionId);
+    // Summary projections may still carry a consumed message until their saved
+    // hints catch up. An attached Agent owns the current public inbox queues.
+    if (row.running || (live ? live.inbox.nextTurn.length || live.inbox.nextStep.some(actionableStep)
+      : inbox?.['next-turn'].length || inbox?.['next-step'].some(actionableStep))) return false;
     const { events } = await inspectSession(this.ctx, row.sessionId, this.signal);
     const last = events.findLast(event => event.type === 'turn/start' || event.type === 'turn/end');
     // A cold interrupted turn must be recovered explicitly on the desktop, not resumed by a selector.
@@ -110,7 +122,7 @@ export class ChannelNavigation {
       signal.throwIfAborted();
       this.signal.throwIfAborted();
       if (await this.waiting(chatId, [current])) throw new Error('navigation_busy');
-      if (resolved.agent.inbox.nextTurn.length || resolved.agent.inbox.nextStep.length) throw new Error('navigation_busy');
+      if (resolved.agent.inbox.nextTurn.length || resolved.agent.inbox.nextStep.some(actionableStep)) throw new Error('navigation_busy');
       const result = await this.ctx.sessionController.selectModel({ sessionId: current, ...selection! });
       if (!await this.ctx.sessions.flush(resolved.agent.session)) throw new Error('model_selection_flush_failed');
       return result;

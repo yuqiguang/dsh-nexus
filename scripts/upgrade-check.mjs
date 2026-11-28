@@ -1,7 +1,7 @@
 /** Read-only upgrade preflight using DSH's public persistence API. No agents, transports or credentials are opened. */
 import { Context } from '@deepseek-ai/cordis';
 import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl';
-import { foldScheduleEvents } from '@deepseek-ai/dsh-schedule';
+import { activeLegacyReminders as readLegacyReminders } from '../dist/src/dsh/schedule.js';
 import { resolve, join } from 'node:path';
 import { access } from 'node:fs/promises';
 
@@ -21,8 +21,8 @@ try {
     let handle;
     try {
       handle = await persistence.open(id, 'read');
-      const { events } = await handle.read(0);
-      const count = foldScheduleEvents(events).active.length;
+      const { events } = await handle.read();
+      const count = readLegacyReminders(events).length;
       sessions++;
       activeLegacyReminders += count;
       if (count) legacySessions.push({ sessionId: id, count });

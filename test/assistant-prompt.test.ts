@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
-import { installAssistantPrompt, renderAssistantPrompt } from '../src/assistant/prompt.js';
+import { installAssistantPrompt, renderAssistantPrompt, reminderSchema } from '../src/assistant/prompt.js';
 
 test('prompt availability queries the current agent scope rather than the global tool registry', () => {
   let render!: (context: AssembleContext) => string;
@@ -55,8 +55,23 @@ test('assistant prompt follows live capabilities and keeps file delivery and unt
   assert.match(nativeOnly, /需要搜索、检查或生成内容的任务先完成工作再汇报/);
   assert.match(nativeOnly, /DSH 自动化页面/);
   assert.match(nativeOnly, /支持 timing 时把时间规则放在 timing/);
-  assert.match(nativeOnly, /target=.*当前会话的精确 id/);
+  assert.match(nativeOnly, /target.*当前工具 schema.*当前会话/);
   assert.match(nativeOnly, /默认创建新会话的目标不会自动绑定手机渠道/);
   assert.doesNotMatch(nativeOnly, /任务属于创建它的原会话/);
   assert.ok(disabled.length < enabled.length);
+});
+
+test('reminder instructions distinguish the current model schema from the Host service request', () => {
+  const current = reminderSchema({ parameters: { type: 'object', properties: {
+    rrule: { type: 'string' }, target: { type: 'string', enum: ['this_session', 'new_once', 'new'] },
+  } } });
+  const text = renderAssistantPrompt({ agenda: false, reminders: true, reminderSchema: current });
+  assert.match(text, /target="this_session"/);
+  assert.match(text, /未来 DTSTART.*RRULE:FREQ=DAILY;COUNT=1/);
+  assert.doesNotMatch(text, /target=\{/);
+  const object = renderAssistantPrompt({ agenda: false, reminders: true,
+    reminderSchema: reminderSchema({ parameters: { properties: { timing: {}, target: { type: 'object' } } } }) });
+  assert.match(object, /target=\{.*当前会话的精确 id/);
+  assert.match(object, /支持 timing 时/);
+  assert.doesNotMatch(object, /target="this_session"/);
 });

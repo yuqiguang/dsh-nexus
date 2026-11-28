@@ -31,6 +31,33 @@ test('channel session menus accept optional title projections without rendering 
   assert.doesNotMatch(menu, /\[object Object\]|unexpected title shape/);
 });
 
+test('channel switching uses live inbox queues while saved hints catch up and still blocks queued work', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'nexus-navigation-live-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const base = 'nexus-wechat-' + 'a'.repeat(32), viewer = `${base}-1`;
+  let selected = viewer, queued = false, userNotice = false, dueReminder = false;
+  const rows = [base, viewer].map(sessionId => ({ sessionId: SessionId(sessionId), cwd, running: false, updatedAt: 1,
+    projections: { values: { inbox: { 'next-turn': ['stale consumed message'], 'next-step': [] } } } }));
+  const ctx = { sessionController: { list: async () => ({ items: rows }) }, agents: { get: (id: string) => ({
+    session: { snapshotEvents: () => [{ type: 'turn/end' }], inheritedEventCount: 0 },
+    inbox: { nextTurn: queued && id === viewer ? ['real queued work'] : [], nextStep: [{ source: { kind: userNotice ? 'user' : 'schedule' },
+      content: [{ type: 'text', text: dueReminder ? '[SCHEDULE REMINDER]\nDo the scheduled work.' : '[SCHEDULE CHANGE]\nThe task was deleted; no action needed.' }] }] },
+    runMaintenance: (task: () => Promise<unknown>) => task(),
+  }) } } as unknown as Context;
+  const roster = { activeFor: () => selected, select: async (_base: string, target: string) => { selected = target; } } as unknown as SessionRosterView;
+  const navigation = new ChannelNavigation(ctx, cwd, roster, new AbortController().signal, Date.now, async () => false, () => {});
+  assert.match(await navigation.run(base, 'chat', { kind: 'switch-session', value: '0' }), /已切换到会话 0/);
+  assert.equal(selected, base);
+  selected = viewer; queued = true;
+  assert.match(await navigation.run(base, 'chat', { kind: 'switch-session', value: '0' }), /当前或目标会话仍在执行/);
+  assert.equal(selected, viewer);
+  queued = false; userNotice = true;
+  assert.match(await navigation.run(base, 'chat', { kind: 'switch-session', value: '0' }), /当前或目标会话仍在执行/);
+  userNotice = false; dueReminder = true;
+  assert.match(await navigation.run(base, 'chat', { kind: 'switch-session', value: '0' }), /当前或目标会话仍在执行/);
+  assert.equal(selected, viewer, 'a due reminder or user-authored lookalike remains actionable work');
+});
+
 test('single-call and batch native tools preserve call identity, scope, errors and deferred context', async () => {
   const callId = ToolCallId('runtime-call');
   const agent = { session: { id: SessionId('chat-current') } };
@@ -73,6 +100,19 @@ test('history fallback keeps the inherited cut, opens read-only and closes on fa
   }
   const ctx = { sessionController: { inspect: async () => ({ events: [], inheritedEventCount: 3 }) } } as unknown as Context;
   assert.equal((await inspectSession(ctx, id, signal)).inheritedEventCount, 3);
+});
+
+test('live history inspection sees an idle turn before its persistence debounce without resuming a session', async () => {
+  const id = SessionId('live-fork');
+  const events = [{ type: 'turn/start' }, { type: 'turn/end' }];
+  const session = { snapshotEvents: () => events, inheritedEventCount: 5 };
+  for (const attached of [false, true]) {
+    const ctx = { agents: { get: () => attached ? { session } : undefined }, sessions: { get: () => session },
+      sessionController: { resolveAgent: () => { throw new Error('inspection must not resume'); } },
+      sessionPersistence: { open: () => { throw new Error('the durable log still ends at turn/start'); } },
+    } as unknown as Context;
+    assert.deepEqual(await inspectSession(ctx, id), { events, inheritedEventCount: 5 });
+  }
 });
 
 test('Host schedules bind only to their fixed destination, never to editors or new-session targets', async () => {

@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
-import { ScheduleId, type ScheduleCatalogEntry, type ScheduleUpdateRequest } from '@deepseek-ai/dsh-schedule';
+import { ScheduleId, type ScheduleRecord } from '@deepseek-ai/dsh-schedule';
+import type { ScheduleCatalogEntry, ScheduleTimingChange } from '../src/dsh/schedule.js';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { automationRevision, manageAutomation } from '../src/dsh/automation.js';
+
+/** Frozen 0.2.1 contract; the current Host scheduler has separate regression cases. */
+interface LegacyScheduleUpdateRequest {
+  id: string; sessionId: SessionId; expected: ScheduleRecord; title?: string; prompt?: string; change?: ScheduleTimingChange;
+}
 
 function fixture() {
   const original: ScheduleCatalogEntry = { id: ScheduleId('schedule-original'), sessionId: SessionId('chat-old'), status: 'active', kind: 'daily',
@@ -15,7 +21,7 @@ function fixture() {
   const agent = { session };
   const schedule = {
     async catalog() { return structuredClone(entries); },
-    async update(request: ScheduleUpdateRequest) {
+    async update(request: LegacyScheduleUpdateRequest) {
       assert.equal(request.sessionId, original.sessionId);
       assert.equal('sessionId' in request.expected, false);
       if (conflict) return { id: request.id, updated: false, code: 'schedule_conflict' };

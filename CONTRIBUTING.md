@@ -10,7 +10,7 @@
 
 ## 修改与验证
 
-需要 Node.js 22.20.0 或更新版本。按顺序运行：
+默认开发宿主为 DSH 0.2.2-rc.5，需要 Node.js 24.9.0 或更新版本。按顺序运行：
 
 ```bash
 npm ci
@@ -22,6 +22,15 @@ npm test
 涉及 DSH 生命周期、审批、渠道投递或恢复时，再运行 `npm run smoke`。构建、测试和集成检查应串行执行；资源有限时先停止其他 DSH 实例。集成检查使用临时目录和本地夹具，真实账号或渠道消息测试需另行明确安排。
 
 Gemini 原生协议测试默认跳过；将 `NEXUS_GEMINI_CLI` 指向推荐版官方包的 `bundle/gemini.js` 后运行 `dist/test/gemini-native.test.js`。测试使用官方假模型响应生成器，验证实际 ACP、私有 MCP 工具、提问和续接，无需账号或真实模型请求。CI 会下载推荐版官方包并启用此测试；模拟 ACP 单元测试不能替代它。
+
+核对其他 DSH 版本时，使用隔离兼容检查，不改动日常运行的 profile：
+
+```bash
+npm run compat -- --version 0.2.2-rc.5 --smoke
+npm run compat -- --version 0.2.1-rc.2 --version 0.2.2-rc.5 --smoke
+```
+
+命令在新的临时源码快照中安装同版本宿主包及其 Cordis、zod，依次执行类型检查、构建、完整测试、四个插件入口加载和可选的原生集成检查。保留原插件兼容范围，并保留非宿主依赖锁定结果；日志与覆盖报告的位置会输出到终端。省略 `--smoke` 时不运行原生集成；npm 和 pnpm 缓存均已准备时可加 `--offline`。运行 Node 版本必须满足目标宿主要求；0.2.2-rc.5 要求至少 24.9.0。GitHub 的 **DSH compatibility** 工作流可手动运行两个基线的同一流程，报告不包含真实账号、桌面或服务器验收。
 
 受限本地检查、独立验证和派发用例都依赖非特权用户命名空间。`npm test` 在缺少 `bubblewrap`、`iproute2`，或内核拒绝非特权用户命名空间时**跳过并说明缺少哪一项**（例如 `# bubblewrap (bwrap) is not installed`），不会静默通过；`npm run smoke` 会真实走这条路径，缺少依赖时直接失败。CI 自动安装 `bubblewrap`，并解除 Ubuntu 24.04 的 AppArmor 用户命名空间限制，再用一次裸 `unshare --user` 确认能力真的可用，因此真实隔离覆盖不会因本机缺少依赖而丢失。
 

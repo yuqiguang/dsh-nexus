@@ -13,7 +13,7 @@ import { installAutomation } from '../src/dsh/automation.js';
 import { installAssistantPrompt } from '../src/assistant/prompt.js';
 import { sessionIdFor, type ChannelTransport, type InboundMessage } from '../src/channels/protocol.js';
 import { ROTATION_NOTICES, SessionRoster } from '../src/sessions/index.js';
-import { until } from './helpers.js';
+import { until, smokeTool, smokeSchedules, smokeScheduleArgs, smokeInactiveStatus, smokeDailySchedule, smokeReminderPrompts } from './helpers.js';
 
 export const name = 'nexus-reminder-smoke';
 export const inject = ['schedule', 'llm', 'sessionController', 'sessions', 'sessionPersistence', 'tools', 'sandboxPolicy', 'agents', 'systemPrompt',
@@ -54,34 +54,36 @@ class FixtureModel extends LlmAdapter {
     this.calls++;
     // A reminder counts only when it arrived after the user's latest message; older ones are history.
     const lastUser = options.messages.findLastIndex(message => message.source?.kind === 'user');
-    const reminderIndex = options.messages.findLastIndex(message => (message.source?.kind as string | undefined) === 'schedule');
+    const reminderIndex = options.messages.findLastIndex(message => (message.source?.kind as string | undefined) === 'schedule' &&
+      message.content.some(part => part.type === 'text' && part.text.startsWith('[SCHEDULE REMINDER')));
     const reminder = reminderIndex > lastUser ? options.messages[reminderIndex] : undefined;
     const answered = (callId: string) => options.messages.some(message => message.role === 'tool' && message.toolCallId === callId);
     const reminderText = reminder?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? '';
     if (reminder && !this.reminders.includes(reminderText)) {
       this.reminders.push(reminderText);
       assert.match(reminderText, /^\[SCHEDULE REMINDER/);
+      const prompts = smokeReminderPrompts(reminderText);
       const quiet = reminderText.includes('monitor-quiet');
-      yield* this.text(reminderText.includes('执行本地检查后输出检查结果。') ? '本地检查完成：已生成检查结果。' : quiet ? '静默' : `提醒：${/reminder_prompt_json: "([^"]+)"/.exec(reminderText)?.[1] ?? '到点了'}`);
+      yield* this.text(reminderText.includes('执行本地检查后输出检查结果。') ? '本地检查完成：已生成检查结果。' : quiet ? '静默' : `提醒：${prompts.join('；')}`);
       return;
     }
     const asked = options.messages.findLast(message => message.source?.kind === 'user');
     const askedText = asked?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? '';
     if (askedText.startsWith('[外部事件]')) { yield* this.text(`外部事件已处理：${/来源：(\S+)/.exec(askedText)?.[1]}｜${askedText.split('---\n')[1]}`); return; }
     if (askedText === '两秒后提醒我带合同') {
-      if (!answered('remind')) { yield* this.toolCall('remind', 'schedule_create', { title: '本地验证提醒', prompt: '带合同', after_seconds: 2 }); return; }
+      if (!answered('remind')) { yield* this.toolCall('remind', 'schedule_create', smokeScheduleArgs(options, { title: '本地验证提醒', prompt: '带合同', after_seconds: 2 })); return; }
       yield* this.text('好，两秒后提醒你带合同。'); return;
     }
     if (askedText === '盯着价格') {
-      if (!answered('monitor')) { yield* this.toolCall('monitor', 'schedule_create', { title: '本地验证提醒', prompt: 'monitor-quiet: 检查价格，没降就静默', every_seconds: 300 }); return; }
+      if (!answered('monitor')) { yield* this.toolCall('monitor', 'schedule_create', smokeScheduleArgs(options, { title: '本地验证提醒', prompt: 'monitor-quiet: 检查价格，没降就静默', every_seconds: 300 })); return; }
       yield* this.text('已建立监控。'); return;
     }
     if (askedText === '三秒后提醒我') {
-      if (!answered('later')) { yield* this.toolCall('later', 'schedule_create', { title: '本地验证提醒', prompt: '重启后的提醒', after_seconds: 3 }); return; }
+      if (!answered('later')) { yield* this.toolCall('later', 'schedule_create', smokeScheduleArgs(options, { title: '本地验证提醒', prompt: '重启后的提醒', after_seconds: 3 })); return; }
       yield* this.text('好。'); return;
     }
     if (askedText === '六秒后提醒我交报告') {
-      if (!answered('report')) { yield* this.toolCall('report', 'schedule_create', { title: '本地验证提醒', prompt: '交报告', after_seconds: 6 }); return; }
+      if (!answered('report')) { yield* this.toolCall('report', 'schedule_create', smokeScheduleArgs(options, { title: '本地验证提醒', prompt: '交报告', after_seconds: 6 })); return; }
       yield* this.text('好，六秒后提醒你。'); return;
     }
     yield* this.text('收到。');
@@ -154,7 +156,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       // The reminder fires into the idle agent; the model's reply is pushed with no user message.
       await until(() => texts.some(text => text === '提醒：带合同'), 'reminder was not pushed to the channel', 20_000);
       assert.equal(model.reminders.length, 1);
-      assert.match(model.reminders[0]!, /\[SCHEDULE REMINDER\]/);
+      assert.match(model.reminders[0]!, /\[SCHEDULE REMINDER(?: BATCH)?\]/);
       await bridge.receive(inbound('s2', '状态'));
       assert.doesNotMatch(texts.at(-1)!, /待触发的提醒/);
       // A monitoring reminder that answers 静默 is not delivered.
@@ -239,7 +241,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     view = await rpc('save', { revision: 5, config: { quietStart: '', quietEnd: '', briefingTime: '08:00' } });
     assert.equal(view.quietNow, false);
     await until(() => texts.some(text => text === '提醒：重启后的提醒'), 'held reminder was not released', 10_000);
-    assert.equal((await rpc('list')).heldPushes, 0);
+    await until(async () => (await rpc('list')).heldPushes === 0, 'held reminder delivery receipt was not settled', 10_000);
     assert.ok(!texts.includes('静默'), 'a quiet reply must never reach the channel');
     // Rotation on demand: a reminder created just before /new fires from the new generation; the monitor is carried; the old session is digested.
     await bridge.receive(inbound('m4', '六秒后提醒我交报告'));
@@ -252,9 +254,9 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.equal(roster.activeFor(sessionId), nextId);
     await until(() => ctx.agents.get(nextId) !== undefined, 'new generation was not created', 5_000);
     const next = ctx.agents.get(nextId)!;
-    const original = await ctx.schedule.list({ sessionId });
-    assert.deepEqual(original.map(record => record.prompt), ['monitor-quiet: 检查价格，没降就静默', '交报告']);
-    assert.deepEqual(await ctx.schedule.list({ sessionId: nextId }), [], 'rotation preserves original native bindings');
+    const original = (await smokeSchedules(ctx)).filter(record => record.sessionId === sessionId && record.status === 'active');
+    assert.deepEqual(original.map(record => record.prompt).sort(), ['monitor-quiet: 检查价格，没降就静默', '交报告'].sort());
+    assert.deepEqual((await smokeSchedules(ctx)).filter(record => record.sessionId === nextId && record.status === 'active'), [], 'rotation preserves original native bindings');
     assert.equal(digests.length, 1);
     assert.equal(digests[0]!.sessionId, sessionId);
     assert.match(digests[0]!.text, /微信对话（\d+ 件事）：.*六秒后提醒我交报告→好，六秒后提醒你/);
@@ -263,24 +265,24 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     await bridge.drain();
     assert.equal(texts.at(-1), '收到。');
     await until(() => texts.some(text => text.startsWith(`[历史微信会话 ${sessionId}]\n提醒：交报告\n`)), 'reminder carried into the new generation did not fire', 20_000);
-    const delivered = (await ctx.schedule.catalog()).find(record => record.prompt === '交报告');
+    const delivered = (await smokeSchedules(ctx)).find(record => record.prompt === '交报告');
     assert.equal(delivered?.sessionId, sessionId);
-    assert.equal(delivered?.status, 'inactive');
+    assert.equal(delivered?.status, smokeInactiveStatus(ctx));
     assert.ok(delivered?.lastDelivery, 'native durable delivery receipt is preserved');
     assert.equal(model.reminders.filter(text => text.includes('交报告')).length, 1, 'fired once, not from both sessions');
     await bridge.receive(inbound('s5', '状态'));
     assert.match(texts.at(-1)!, /待触发的提醒（1）：\n- schedule-\S+ 每 5 分钟/);
     // Use the real tool pipeline and native Schedule storage from a newer chat generation.
-    const automation = async (args: object) => {
-      const result = await ctx.tools.execute({ name: 'nexus_automation', callId: ToolCallId(`automation-${crypto.randomUUID()}`),
+    const automation = async (args: Record<string, unknown>) => {
+      const result = await smokeTool(ctx, { name: 'nexus_automation', callId: ToolCallId(`automation-${crypto.randomUUID()}`),
         arguments: args, agent: next, signal: new AbortController().signal });
       assert.equal(result.isError, false, JSON.stringify(result));
       return JSON.parse((result.value as { text: string }).text);
     };
     const listed = await automation({ action: 'list' });
     assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
-    assert.ok(listed.tasks.some((task: any) => task.prompt === '交报告' && task.status === 'inactive'));
-    const daily = await ctx.schedule.create(sessionId, { title: '自动执行本地检查', prompt: '执行本地检查后输出检查结果。', daily: { time: '23:59:59', time_zone: 'Asia/Shanghai' } });
+    assert.ok(listed.tasks.some((task: any) => task.prompt === '交报告' && task.status === smokeInactiveStatus(ctx)));
+    const daily = await smokeDailySchedule(ctx, sessionId, { title: '自动执行本地检查', prompt: '执行本地检查后输出检查结果。', daily: { time: '23:59:59', time_zone: 'Asia/Shanghai' } });
     const observed = (await automation({ action: 'list' })).tasks.find((task: any) => task.id === daily.id);
     const time = new Date(Date.now() + 3500).toISOString().slice(11, 23);
     const changed = await automation({ action: 'update', id: daily.id, revision: observed.revision, change: { kind: 'daily', daily: { time, time_zone: 'UTC' } } });
@@ -298,6 +300,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     // Channel navigation uses the native roster and model-selection API, with no history replay.
     await agent.whenIdle();
     await next.whenIdle();
+    await bridge.drain();
     const nativeCalls = model.calls;
     const oldLength = agent.session.snapshotEvents().length;
     const nextLength = next.session.snapshotEvents().length;
@@ -305,7 +308,8 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.match(texts.at(-1)!, /\n0 /);
     assert.match(texts.at(-1)!, /\n1 \[当前\]/);
     await bridge.receive(inbound('navigation-old', '/s 0'));
-    assert.equal(roster.activeFor(sessionId), sessionId);
+    assert.equal(roster.activeFor(sessionId), sessionId, JSON.stringify({ notice: texts.at(-1),
+      sessions: (await ctx.sessionController.list({}, new AbortController().signal)).items.filter(row => row.sessionId === sessionId || row.sessionId === nextId) }));
     assert.match(texts.at(-1)!, /已切换到会话 0/);
     assert.equal(agent.session.snapshotEvents().length, oldLength);
     assert.equal(next.session.snapshotEvents().length, nextLength);

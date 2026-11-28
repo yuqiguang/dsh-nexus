@@ -18,7 +18,7 @@ import { installAssistantPrompt } from '../src/assistant/prompt.js';
 import { sessionIdFor, type ChannelIdentity, type ChannelTransport, type InboundMessage } from '../src/channels/protocol.js';
 import { SessionRoster } from '../src/sessions/index.js';
 import { WechatStateStore, formerWechatBases } from '../src/wechat/state.js';
-import { until } from './helpers.js';
+import { until, smokeSchedules, smokeScheduleArgs, smokeScheduleHistory, smokeInactiveStatus, smokeReminderPrompts } from './helpers.js';
 
 export const name = 'nexus-rebind-smoke';
 export const inject = ['schedule', 'llm', 'sessionController', 'sessions', 'sessionPersistence', 'tools', 'sandboxPolicy', 'agents', 'systemPrompt',
@@ -53,18 +53,19 @@ class FixtureModel extends LlmAdapter {
     options.signal?.throwIfAborted();
     this.calls++;
     const lastUser = options.messages.findLastIndex(message => message.source?.kind === 'user');
-    const reminderIndex = options.messages.findLastIndex(message => (message.source?.kind as string | undefined) === 'schedule');
+    const reminderIndex = options.messages.findLastIndex(message => (message.source?.kind as string | undefined) === 'schedule' &&
+      message.content.some(part => part.type === 'text' && part.text.startsWith('[SCHEDULE REMINDER')));
     const reminder = reminderIndex > lastUser ? options.messages[reminderIndex] : undefined;
     if (reminder) {
       const text = reminder.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
       this.reminders.push(text);
-      yield* this.text(`提醒：${/reminder_prompt_json: "([^"]+)"/.exec(text)?.[1] ?? '到点了'}`);
+      yield* this.text(`提醒：${smokeReminderPrompts(text).join('；')}`);
       return;
     }
     const asked = options.messages[lastUser]?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? '';
     const answered = (callId: string) => options.messages.some(message => message.role === 'tool' && message.toolCallId === callId);
     if (asked === '二十秒后提醒我喝水') {
-      if (!answered('drink')) { yield* this.toolCall('drink', 'schedule_create', { title: '本地验证提醒', prompt: '喝水', after_seconds: 20 }); return; }
+      if (!answered('drink')) { yield* this.toolCall('drink', 'schedule_create', smokeScheduleArgs(options, { title: '本地验证提醒', prompt: '喝水', after_seconds: 20 })); return; }
       yield* this.text('好，二十秒后提醒你喝水。'); return;
     }
     yield* this.text('收到。');
@@ -111,7 +112,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       await ctx.agents.get(earlier)!.whenIdle();
       await oldBridge!.drain();
       assert.equal(oldTexts.at(-1), '好，二十秒后提醒你喝水。');
-      assert.deepEqual((await ctx.schedule.list({ sessionId: earlier })).map(record => record.prompt), ['喝水']);
+      assert.deepEqual((await smokeSchedules(ctx)).filter(record => record.sessionId === earlier && record.status === 'active').map(record => record.prompt), ['喝水']);
       await bridge.receive(inbound('b1', '你好'));
       await ctx.agents.get(current)!.whenIdle();
       await bridge.drain();
@@ -126,19 +127,19 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     // Native host scheduling resumes the old Session itself; routing is restored before new input.
     await until(() => ctx.agents.get(current) !== undefined, 'current session not resumed', 10_000);
     assert.deepEqual(await formerWechatBases(records, after), [earlier]);
-    const beforeTask = (await ctx.schedule.catalog()).find(record => record.sessionId === earlier)!;
+    const beforeTask = (await smokeSchedules(ctx)).find(record => record.sessionId === earlier)!;
     assert.ok(beforeTask);
     await until(() => texts.some(text => text.startsWith(`[历史微信会话 ${earlier}]\n提醒：喝水\n`)), 'native reminder was not routed after restart/rebind', 35_000);
     const agent = ctx.agents.get(current)!;
     await bridge.drain();
     assert.equal(texts.filter(text => text.startsWith(`[历史微信会话 ${earlier}]\n提醒：喝水\n`)).length, 1);
-    const delivered = (await ctx.schedule.catalog()).find(record => record.id === beforeTask.id)!;
+    const delivered = (await smokeSchedules(ctx)).find(record => record.id === beforeTask.id)!;
     assert.equal(delivered.sessionId, earlier);
-    assert.equal(delivered.status, 'inactive');
+    assert.equal(delivered.status, smokeInactiveStatus(ctx));
     assert.ok(delivered.lastDelivery);
-    const history = await ctx.schedule.history({ sessionId: earlier, id: delivered.id, limit: 10 });
+    const history = await smokeScheduleHistory(ctx, earlier, delivered.id);
     assert.ok('records' in history && history.records.length === 1);
-    assert.deepEqual(await ctx.schedule.list({ sessionId: current }), []);
+    assert.deepEqual((await smokeSchedules(ctx)).filter(record => record.sessionId === current && record.status === 'active'), []);
     assert.equal(model.reminders.length, 1);
     await bridge.receive(inbound('b2', '在吗'));
     await agent.whenIdle();

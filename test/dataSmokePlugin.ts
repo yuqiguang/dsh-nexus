@@ -24,6 +24,7 @@ import { installAssistantPrompt } from '../src/assistant/prompt.js';
 import { installDataRoutes } from '../src/data/index.js';
 import { sessionIdFor, type ChannelIdentity, type ChannelTransport, type InboundMessage } from '../src/channels/protocol.js';
 import { SessionRoster } from '../src/sessions/index.js';
+import { smokeSchedules, smokeScheduleArgs } from './helpers.js';
 
 export const name = 'nexus-data-smoke';
 export const inject = ['schedule', 'llm', 'sessionController', 'sessions', 'sessionPersistence', 'tools', 'sandboxPolicy', 'agents', 'systemPrompt',
@@ -59,7 +60,7 @@ class FixtureModel extends LlmAdapter {
     const asked = options.messages[lastUser]?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? '';
     const answered = (callId: string) => options.messages.some(message => message.role === 'tool' && message.toolCallId === callId);
     if (asked === '一小时后提醒我喝水') {
-      if (!answered('drink')) { yield* this.toolCall('drink', 'schedule_create', { title: '本地验证提醒', prompt: '喝水', after_seconds: 3600 }); return; }
+      if (!answered('drink')) { yield* this.toolCall('drink', 'schedule_create', smokeScheduleArgs(options, { title: '本地验证提醒', prompt: '喝水', after_seconds: 3600 })); return; }
       yield* this.text('好，一小时后提醒你喝水。'); return;
     }
     yield* this.text('收到。');
@@ -155,7 +156,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.equal((await readdir(home)).some(name => name === 'import-pending.json' || name === 'import-staging'), false);
     const events = await storedEvents(ctx, sessionId);
     assert.deepEqual(userTexts(events), ['一小时后提醒我喝水'], 'the session is as exported: the turn after the export is not in it');
-    assert.deepEqual((await ctx.schedule.list({ sessionId })).map(record => record.prompt), ['喝水'], 'the native reminder came back with it');
+    assert.deepEqual((await smokeSchedules(ctx)).filter(record => record.sessionId === sessionId && record.status === 'active').map(record => record.prompt), ['喝水'], 'the native reminder came back with it');
     assert.equal(roster.get('nexus-wechat-00000000000000000000000000000000')?.supersededBy, sessionId, 'native storage came back');
     assert.deepEqual(await marker.read('marker'), { version: 1, when: 'before-export' }, 'so did the credentials');
     // The replaced data is whole: its session has the later turn and its credential the later value.

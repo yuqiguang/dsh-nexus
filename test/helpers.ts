@@ -2,6 +2,68 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Records } from '../src/channels/records.js';
+import type { Context } from '@deepseek-ai/cordis';
+import type { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
+import type { SessionId } from '@deepseek-ai/dsh-session';
+import { executeNativeTool, type NativeToolContext } from '../src/dsh/tools.js';
+import { scheduleCatalog } from '../src/dsh/schedule.js';
+
+/** Exercise the public tool pipeline on either supported host interface. */
+export function smokeTool(ctx: Context, input: NativeToolContext & { name: string; arguments: Record<string, unknown>; callId: ToolCallId }) {
+  return executeNativeTool(ctx, input.name, input.arguments, input, input.callId);
+}
+
+/** Normalize fixed-session Host reminders and frozen Session reminder fixtures. */
+export function smokeSchedules(ctx: Context) {
+  return scheduleCatalog(ctx.get('schedule') as { catalog(): Promise<unknown[]> } | undefined);
+}
+
+export function smokeInactiveStatus(ctx: Context) {
+  return typeof (ctx.get('schedule') as { edit?: unknown } | undefined)?.edit === 'function' ? 'ended' : 'inactive';
+}
+
+export function smokeScheduleHistory(ctx: Context, sessionId: SessionId, id: string) {
+  const service = ctx.get('schedule') as { edit?: unknown; history(request: unknown): Promise<{ records: unknown[] } | { code: string }> };
+  return service.history({ id, limit: 10, ...(typeof service.edit === 'function' ? {} : { sessionId }) });
+}
+
+export function smokeDailySchedule(ctx: Context, sessionId: SessionId, input: { title: string; prompt: string; daily: { time: string; time_zone: string } }) {
+  const service = ctx.get('schedule') as { edit?: unknown; create(request: unknown, actor?: unknown): Promise<{ id: string; prompt: string }> };
+  return typeof service.edit === 'function'
+    ? service.create({ title: input.title, prompt: input.prompt, timing: { kind: 'daily', daily: input.daily }, target: { kind: 'session', sessionId } }, sessionId)
+    : service.create(sessionId, input);
+}
+
+/** Model fixtures use the schema actually sent by their host, including its explicit destination. */
+export function smokeScheduleArgs(options: Pick<GenerateOptions, 'tools'>, input: { title: string; prompt: string; after_seconds?: number; every_seconds?: number }): Record<string, unknown> {
+  const schema = options.tools?.find(tool => tool.name === 'schedule_create')?.parameters;
+  const fields = (schema?.properties ?? schema) as Record<string, unknown> | undefined;
+  if (!fields?.rrule) return { ...input };
+  const interval = input.every_seconds;
+  const start = new Date(Date.now() + (input.after_seconds ?? 0) * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  assert.ok(interval === undefined || interval % 60 === 0, 'RRule fixtures use minute intervals');
+  return { title: input.title, prompt: input.prompt, target: 'this_session',
+    rrule: `DTSTART:${start}\nRRULE:${interval === undefined ? 'FREQ=DAILY;COUNT=1' : `FREQ=MINUTELY;INTERVAL=${interval / 60}`}` };
+}
+
+/** Frozen single reminders and current Host batches carry structured prompt evidence. */
+export function smokeReminderPrompts(text: string): string[] {
+  const single = /^reminder_prompt_json: (.+)$/m.exec(text)?.[1];
+  if (single) {
+    const prompt: unknown = JSON.parse(single);
+    assert.equal(typeof prompt, 'string');
+    return [prompt as string];
+  }
+  const batch = /^reminders_json: (.+)$/m.exec(text)?.[1];
+  assert.ok(batch, 'native reminder has no structured prompt');
+  const records: unknown = JSON.parse(batch);
+  assert.ok(Array.isArray(records) && records.length > 0);
+  return records.map(record => {
+    assert.equal(typeof record?.reminder_prompt, 'string');
+    return record.reminder_prompt as string;
+  });
+}
 
 export class MemoryRecords implements Records {
   readonly values = new Map<string, unknown>();

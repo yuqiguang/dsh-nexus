@@ -1,4 +1,4 @@
-import { scheduleCatalog } from '../dsh/schedule.js';
+import { scheduleCatalog, reminderInterval } from '../dsh/schedule.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ScheduleRecord } from '@deepseek-ai/dsh-schedule';
 import type { ChannelNotifier } from '../channels/notify.js';
@@ -15,9 +15,9 @@ export type AgendaSource = (now: number, days: number) => { occurrences: Occurre
 /** The day's schedule and open todos, then the reminders and monitors the assistant itself holds. */
 export function briefingText(now: number, timeZone: string, reminders: readonly ScheduleRecord[], agenda?: ReturnType<AgendaSource>): string {
   const dayEnd = nextOccurrence(now, '00:00', timeZone);
-  const today = reminders.filter(record => record.kind !== 'every' && Date.parse(record.scheduledAt) < dayEnd);
-  const later = reminders.filter(record => record.kind !== 'every' && Date.parse(record.scheduledAt) >= dayEnd);
-  const monitors = reminders.filter(record => record.kind === 'every');
+  const today = reminders.filter(record => reminderInterval(record) === undefined && Date.parse(record.scheduledAt) < dayEnd);
+  const later = reminders.filter(record => reminderInterval(record) === undefined && Date.parse(record.scheduledAt) >= dayEnd);
+  const monitors = reminders.filter(record => reminderInterval(record) !== undefined);
   const lines = [`早上好，${formatLocal(now, timeZone).replace(/ .*$/, '')} 的简报：`];
   if (agenda) {
     const events = agenda.occurrences.filter(item => item.start < dayEnd && item.end > now - 60_000);

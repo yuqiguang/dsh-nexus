@@ -1,0 +1,83 @@
+name: Publish GitHub release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: nexus-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci
+      - run: npm install --global pnpm@10.34.5
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap iproute2
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare --user --map-root-user true
+      - run: node --test --test-concurrency=1 test/*.test.mjs
+      - run: npm run check
+      - run: npm run build
+      - name: Prepare official Gemini CLI for local protocol checks
+        run: |
+          nexus_gemini_dir=$(mktemp -d "$RUNNER_TEMP/nexus-gemini-XXXXXX")
+          nexus_gemini_version=$(node --input-type=module -e 'import { MANAGED_PACKAGES } from "./dist/src/coders/install-shared.js"; console.log(MANAGED_PACKAGES.gemini.version)')
+          npm pack "@google/gemini-cli@$nexus_gemini_version" --ignore-scripts --pack-destination "$nexus_gemini_dir" --registry=https://registry.npmjs.org/
+          tar -xzf "$nexus_gemini_dir/google-gemini-cli-$nexus_gemini_version.tgz" -C "$nexus_gemini_dir"
+          echo "NEXUS_GEMINI_CLI=$nexus_gemini_dir/package/bundle/gemini.js" >> "$GITHUB_ENV"
+      - run: npm test
+      - run: npm run smoke
+      - name: Prepare the verified package and release notes
+        env:
+          NEXUS_RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
+          const manifest = JSON.parse(await readFile('package.json', 'utf8'));
+          const build = JSON.parse(await readFile('dist/build-info.json', 'utf8'));
+          if (process.env.NEXUS_RELEASE_TAG !== `v${manifest.version}` || build.dirty !== false || build.commit !== process.env.GITHUB_SHA) {
+            throw new Error('Release tag, source and verified build must match.');
+          }
+          const changelog = await readFile('CHANGELOG.md', 'utf8');
+          const start = changelog.indexOf(`## ${manifest.version} —`);
+          if (start < 0) throw new Error('Release notes missing.');
+          const end = changelog.indexOf('\n## ', start + 1);
+          await mkdir('release/package', { recursive: true });
+          await copyFile('dist/plugin.tgz', `release/package/dsh-nexus-${manifest.version}.tgz`);
+          await writeFile('release/notes.md', changelog.slice(start, end < 0 ? undefined : end).trim() + '\n');
+          JS
+          cd release/package
+          sha256sum ./*.tgz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Publish package, then update the fixed installation link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXUS_RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$NEXUS_RELEASE_TAG" --draft --verify-tag --title "Nexus ${NEXUS_RELEASE_TAG#v}" --notes-file release/notes.md release/package/*.tgz release/package/SHA256SUMS
+          gh release edit "$NEXUS_RELEASE_TAG" --draft=false --latest
+          gh workflow run install-link.yml --ref main --field "version=$NEXUS_RELEASE_TAG"
+      - name: Preserve verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexus-release-${{ github.ref_name }}
+          path: |
+            release/package/*
+            .nexus/smoke/latest.json
+          if-no-files-found: warn
+          retention-days: 7

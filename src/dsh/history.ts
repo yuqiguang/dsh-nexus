@@ -4,6 +4,11 @@ import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persis
 
 /** DSH 0.2.2 removed controller.inspect; the public read handle preserves the fork cut. */
 export async function inspectSession(ctx: Context, sessionId: SessionId, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  // Public live snapshots include the latest turn/end before the persistence
+  // debounce settles. Cold reads still retain the saved fork boundary below.
+  const live = ctx.agents?.get(sessionId)?.session ?? ctx.sessions?.get(sessionId);
+  if (live) return { events: live.snapshotEvents(), inheritedEventCount: live.inheritedEventCount };
   const controller = ctx.sessionController as unknown as { inspect?: (id: SessionId, signal?: AbortSignal) => Promise<{ events: readonly SessionEvent[]; inheritedEventCount: number }> };
   if (typeof controller.inspect === 'function') return controller.inspect(sessionId, signal);
   const handle = await ctx.sessionPersistence.open(sessionId, 'read', { signal });

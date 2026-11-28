@@ -4,7 +4,7 @@ Nexus 自有代码采用 [MIT License](LICENSE)。第三方代码、程序和服
 
 0.2.48 升级依赖以清掉已知漏洞：`@larksuiteoapi/node-sdk` 1.66.1 → 1.74.0（该版本要求 axios ^1.16.0，axios 随之 1.13.6 → 1.20.0），并按上游声明范围更新传递依赖 `http-cache-semantics` 4.2.0 → 4.3.0、`ip-address` 10.7.0 → 10.7.3、`fast-uri` 3.1.7 → 3.1.8。新增的传递依赖为 axios 自身的 `https-proxy-agent`、`agent-base`、`debug`、`ms`，以及升级后的 `proxy-from-env` 2.1.0；均为 MIT。以上版本依据 0.2.34 的 `package-lock.json` 及对应已安装包中的许可文件核对，0.2.48 变更项另按该版锁文件核对。完整依赖树由锁文件记录；升级依赖后应重新核对。
 
-0.2.72 未新增或升级 Nexus 包依赖；Gemini CLI 继续作为用户单独安装的编码工具。
+0.2.73 将源码开发宿主升级到 DSH 0.2.2-rc.5，开发依赖 Cordis 固定为 4.1.0、zod 固定为 4.6.6，与宿主声明对齐；均采用 MIT 许可。Nexus 的直接运行依赖未调整，安装包仍不包含宿主、开发依赖或编码工具实现。Gemini CLI 继续作为用户单独安装的编码工具。
 
 ## 分发范围
 

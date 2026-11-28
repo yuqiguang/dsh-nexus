@@ -1,0 +1,108 @@
+{
+  "version": "0.2.73",
+  "sourceCommitBeforeChanges": "a686ca788e0dc6cec708992ad4e4120db0a3b874",
+  "sourceSnapshotSha256": "49b171e6e3571652d4480f9cd07511abc201b3bfe389761dd840f48ab47f8182",
+  "node": "v24.11.1",
+  "platform": "linux",
+  "checkedAt": "2026-11-28T15:01:07.442Z",
+  "scope": "isolated source and local model/channel fixtures; no account, desktop or real-server verification",
+  "scriptTests": {
+    "tests": 10,
+    "pass": 10,
+    "fail": 0,
+    "skipped": 0
+  },
+  "hosts": [
+    {
+      "version": "0.2.1-rc.2",
+      "status": "passed",
+      "nodeRequirement": {
+        "range": ">=22.20.0",
+        "source": "plugin"
+      },
+      "steps": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "check",
+          "status": "passed"
+        },
+        {
+          "name": "build",
+          "status": "passed"
+        },
+        {
+          "name": "test",
+          "status": "passed"
+        },
+        {
+          "name": "entries",
+          "status": "passed"
+        },
+        {
+          "name": "smoke",
+          "status": "passed"
+        }
+      ],
+      "tests": {
+        "tests": 915,
+        "pass": 914,
+        "fail": 0,
+        "skipped": 1
+      },
+      "smoke": {
+        "passed": true,
+        "phases": 25,
+        "checks": 301
+      }
+    },
+    {
+      "version": "0.2.2-rc.5",
+      "status": "passed",
+      "nodeRequirement": {
+        "range": ">=24.9.0",
+        "source": "host"
+      },
+      "steps": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "check",
+          "status": "passed"
+        },
+        {
+          "name": "build",
+          "status": "passed"
+        },
+        {
+          "name": "test",
+          "status": "passed"
+        },
+        {
+          "name": "entries",
+          "status": "passed"
+        },
+        {
+          "name": "smoke",
+          "status": "passed"
+        }
+      ],
+      "tests": {
+        "tests": 915,
+        "pass": 914,
+        "fail": 0,
+        "skipped": 1
+      },
+      "smoke": {
+        "passed": true,
+        "phases": 25,
+        "checks": 301
+      }
+    }
+  ],
+  "skipped": "Official Gemini CLI native protocol check: NEXUS_GEMINI_CLI was not configured; CI prepares the recommended official package."
+}

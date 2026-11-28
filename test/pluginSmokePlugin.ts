@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { sep } from 'node:path';
-import { until } from './helpers.js';
+import { until, smokeTool } from './helpers.js';
 
 export const name = 'nexus-plugin-package-smoke';
 export const inject = ['connection', 'clientModules', 'credentials', 'tools', 'pluginManager'];
@@ -146,7 +146,7 @@ export function apply(ctx: Context, config: { phase: number; triggerFile: string
         assert.equal((await rpc('connectors', 'list')).value.modules.agenda, false);
         assert.equal((await ctx.pluginManager.setPluginEnabled(agendaRow.entryId, true)).application, 'applied');
         assert.ok(agendaTools.every(name => ctx.tools.get(name)));
-        const addedTodo = await ctx.tools.execute({ name: 'todo', callId: ToolCallId('native-agenda-fixture'),
+        const addedTodo = await smokeTool(ctx, { name: 'todo', callId: ToolCallId('native-agenda-fixture'),
           arguments: { action: 'add', title: 'native agenda restart fixture' }, signal: new AbortController().signal });
         assert.ok(!addedTodo.isError);
         const todo = (await rpc('connectors', 'list')).value.agenda.todos[0];

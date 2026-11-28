@@ -48,6 +48,10 @@ const packageFixture = join(runRoot, 'package-fixture');
 await mkdir(packageFixture);
 await writeFile(join(packageFixture, 'package.json'), JSON.stringify({ name: 'nexus-install-fixture', private: true, type: 'module' }));
 for (const name of ['pluginSmokePlugin.js', 'helpers.js']) await copyFile(join(projectRoot, 'dist/test', name), join(packageFixture, name));
+// The installed fixture uses the same public host adapters as the source
+// fixtures, outside a package that would activate another client manifest.
+await mkdir(join(runRoot, 'src', 'dsh'), { recursive: true });
+for (const name of ['tools.js', 'schedule.js']) await copyFile(join(projectRoot, 'dist/src/dsh', name), join(runRoot, 'src', 'dsh', name));
 
 async function availableMemory() {
   if (process.platform !== 'linux') return Infinity;

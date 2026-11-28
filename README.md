@@ -4,7 +4,7 @@
 
 基于 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness)，在桌面端、微信和飞书中安排、跟进与验收本机编码任务。你可以交代目标，让本机 Codex、Claude Code 或 Gemini CLI 执行，查看进度、回答关键问题，再根据验证结果继续修改。
 
-Nexus 是第三方插件，通过公开接口接入 DSH 的模型、原生会话、后台任务、审批和恢复服务。目前插件版本为 **0.2.72**，允许安装于 **DSH 0.2.x（含预发布版）**。已适配当前 DSH `0.2.2-rc.5`，保留旧版接口路径；未来版本若更改接口，仍需回归验证。插件从 0.2.51 起正式发布。本机 DSH 和编码工具需要保持运行；手机渠道用于远程交互。
+Nexus 是第三方插件，通过公开接口接入 DSH 的模型、原生会话、后台任务、审批和恢复服务。目前插件版本为 **0.2.73**，允许安装于 **DSH 0.2.x（含预发布版）**。已完整验证当前 DSH `0.2.2-rc.5` 与旧版 `0.2.1-rc.2`；安装范围中的其他版本和未来版本仍需按接口变化回归验证。插件从 0.2.51 起正式发布。本机 DSH 和编码工具需要保持运行；手机渠道用于远程交互。
 
 插件列表的名称与简介随 DSH 界面语言显示中文或英文：中文名为“Nexus 个人编码助理”，英文名为“Nexus for DSH”。安装预览提供中英双语简介。DSH 同时展示技术标识 `dsh-nexus`，以及 `dsh-nexus/memory` 等组件入口；从 0.2.32 起，安装包名和 GitHub 仓库名统一为 `dsh-nexus`；已有 `nexus-next` 安装需按[迁移说明](RENAME.md)替换旧包。组件 ID 与数据存储标识保持不变。
 
@@ -49,11 +49,11 @@ Nexus 是第三方插件，通过公开接口接入 DSH 的模型、原生会话
 3. 先打开 **设置 → 编码工具** 完成上面的首次任务，再按需配置 **渠道连接** 和其他扩展。
 4. 需要提醒功能时，在 **插件 → 官方** 启用 **自动化任务**。DSH 0.2.1 起该能力已内置在桌面端，旧版的 `@deepseek-ai/dsh-experimental-schedule-bundle` 会被自动移除，无需再单独启用。
 
-npm 从 0.2.41 起也提供安装包，但 **0.2.72 暂不发布 npm**；[`dsh-nexus`](https://www.npmjs.com/package/dsh-nexus) 的 `latest`、`next` 保留此前版本。安装本版请使用上面的 GitHub 地址或对应 Release 附件。通过 DSH 添加才能注册插件，普通 `npm install` 不会自动完成这一步。
+npm 从 0.2.41 起也提供安装包，但 **0.2.73 暂不发布 npm**；[`dsh-nexus`](https://www.npmjs.com/package/dsh-nexus) 的 `latest`、`next` 保留此前版本。安装本版请使用上面的 GitHub 地址或对应 Release 附件。通过 DSH 添加才能注册插件，普通 `npm install` 不会自动完成这一步。
 
 固定地址随 GitHub 正式版发布更新，不需要改版本号；已安装插件从 0.2.39 起可选择空闲自动安装，见下方“插件更新”。当前固定地址指向的版本及兼容性说明见 [固定安装入口](https://github.com/yuqiguang/dsh-nexus/releases/tag/install)。旧包 `nexus-next` 用户请先阅读[迁移说明](RENAME.md)，避免同时加载两个包。
 
-也可以从 [版本 Releases](https://github.com/yuqiguang/dsh-nexus/releases) 下载指定版本的 `.tgz` 和 `SHA256SUMS`，核对后填写本机绝对路径。Windows 示例：`C:\Users\<user>\Downloads\dsh-nexus-0.2.72.tgz`；不要填写 WSL 路径。桌面端自带安装所需的 CLI 和 pnpm。需要固定历史版本时，使用对应版本的下载链接。
+也可以从 [版本 Releases](https://github.com/yuqiguang/dsh-nexus/releases) 下载指定版本的 `.tgz` 和 `SHA256SUMS`，核对后填写本机绝对路径。Windows 示例：`C:\Users\<user>\Downloads\dsh-nexus-0.2.73.tgz`；不要填写 WSL 路径。桌面端自带安装所需的 CLI 和 pnpm。需要固定历史版本时，使用对应版本的下载链接。
 
 编码工具现在支持「推荐版本」或「指定版本」。默认推荐 Codex 0.155.1、Claude Agent SDK 0.3.273、Gemini CLI 0.71.1；指定时填写完整版本号，可带预发布后缀，不支持 latest、版本范围或下载地址。先保存设置，再点击安装；保存、切回推荐或更新插件均不会自动替换现有工具。页面分别显示已安装版本、待安装版本与本次安装版本。Claude 的选择指 Agent SDK 及配套程序，与 Claude Code 命令显示的版本号不同。自定义版本尚未通过本插件兼容性验证，遇到问题可切回推荐版本重新安装。编码任务或沙箱配置进行中不能替换托管程序。
 
@@ -276,7 +276,7 @@ Claude Code 经 Agent SDK 运行，非完全权限模式使用 `default`，关�
 
 ## 从源码运行和打包
 
-需要 Node.js **22.20.0 或更新版本**，以及可用的 `pnpm` 命令（DSH 官方插件管理使用）。
+源码开发默认使用 DSH **0.2.2-rc.5**，需要 Node.js **24.9.0 或更新版本**，以及可用的 `pnpm` 命令（DSH 官方插件管理使用）。安装插件时的 Node 版本由当前 DSH 宿主要求决定。
 
 ```bash
 npm ci
@@ -294,9 +294,11 @@ npm run build
 npm pack
 ```
 
-安装包包含编译后的插件、客户端设置页、配置层、许可证和发布说明。账号、会话、工作区、测试文件和内部文档不随安装包分发。公开发行包使用 npm 的 `latest` 标签发布正式版，同一份包同时上传 GitHub Release。维护者打包和发布步骤见 [PUBLISHING.md](PUBLISHING.md)。
+安装包包含编译后的插件、客户端设置页、配置层、许可证和发布说明。账号、会话、工作区、测试文件和内部文档不随安装包分发。**0.2.73 仅通过 GitHub Release 与固定安装入口分发**，npm 标签保留此前版本。维护者打包和发布步骤见 [PUBLISHING.md](PUBLISHING.md)。
 
 ## 验证
+
+**0.2.73（2026-11-28）**：在 Node 24.11.1 / Linux 下，DSH **0.2.2-rc.5** 与 **0.2.1-rc.2** 分别通过隔离安装、类型检查、构建、915 项回归（914 通过、0 失败、1 跳过）、四个插件入口及 **25 阶段、301 项原生集成检查**。另有 10 项脚本检查通过。官方 Gemini 原生协议检查本机未配置入口而跳过，CI 会准备官方包执行。使用临时 profile、本地模型与渠道夹具；未进行真实账号、桌面视觉或服务器部署验收。详见 [兼容报告](validation/0.2.73-dsh-compat.json)。
 
 ```bash
 npm run check
@@ -319,8 +321,11 @@ Windows 已知限制：Claude 严格模式及隔离回环验证不可用；标�
 
 以下为计划，尚未作为完整体验提供：
 
-- 在原生工作区、任务详情与验收展示的基础上，完善总体目标工作台和任务操作。
-- 扩大 Windows 安装与真实任务流程验证，收集首次使用、任务恢复和旧记忆归类的反馈。
+- 复用 DSH 官方 Git 审阅、目标与任务视图，完善 Nexus 任务操作及成果关联。
+- 增加本地项目到 Linux 服务器的 SSH 部署，关联发布版本、健康检查与应用回退记录。
+- 补齐行为验收、手机项目入口、真实运行诊断和外部编码工具用量。
+
+优先级、首版范围与建议里程碑见 [后续功能路线图](ROADMAP.md)。
 
 ## 数据与权限
 

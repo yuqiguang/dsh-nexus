@@ -12,11 +12,31 @@ export function installAssistantPrompt(ctx: Context, current: (context: Assemble
   ctx.effect(() => ctx.systemPrompt.section({
     name: 'nexus:assistant',
     order: ctx.systemPrompt.getSectionOrder('TOOL_JOBS') + 2,
-    text: context => renderAssistantPrompt(current(context)),
+    text: context => renderAssistantPrompt({ ...current(context),
+      reminderSchema: reminderSchema(ctx.tools.get('schedule_create', context.scope)) }),
   }));
 }
 
-export interface AssistantCapabilities { memory?: boolean; skills?: boolean; automation?: boolean; agenda: boolean; reminders: boolean }
+export interface ReminderSchema { rrule: boolean; target: 'choice' | 'object' | 'unknown' }
+export interface AssistantCapabilities { memory?: boolean; skills?: boolean; automation?: boolean; agenda: boolean; reminders: boolean; reminderSchema?: ReminderSchema }
+
+/** Read the model-facing schema, which differs from the Host service request. */
+export function reminderSchema(tool: { parameters?: Record<string, unknown> } | undefined): ReminderSchema {
+  const fields = (tool?.parameters?.properties ?? tool?.parameters) as Record<string, unknown> | undefined;
+  const target = fields?.target as { type?: unknown; enum?: unknown } | undefined;
+  return { rrule: !!fields?.rrule, target: target?.type === 'string' && Array.isArray(target.enum) && target.enum.includes('this_session')
+    ? 'choice' : target?.type === 'object' ? 'object' : 'unknown' };
+}
+
+function reminderCreation(schema?: ReminderSchema): string {
+  const target = schema?.target === 'choice' ? '手机渠道的提醒显式填写 target="this_session"，绑定当前原生会话。'
+    : schema?.target === 'object' ? '手机渠道的提醒显式填写 target={"kind":"session","sessionId":"当前会话的精确 id"}，实际填写当前会话 id。'
+      : '支持 target 时按当前工具 schema 显式选择当前会话；不要把 Host 服务的参数形式当作模型工具参数。';
+  const timing = schema?.rrule
+    ? '时间使用 rrule：一行 DTSTART、实际换行、一行 RRULE，遵循工具说明中的 RFC 5545 子集。一次性使用未来 DTSTART 和 RRULE:FREQ=DAILY;COUNT=1；每天、每周等用对应频率和时钟规则，固定分钟间隔用 FREQ=MINUTELY;INTERVAL=N。不提供旧版 after_seconds、daily 或 timing 字段。'
+    : '支持 timing 时把时间规则放在 timing 中。一次性用 after_seconds 或 at；每天固定时刻用 daily（例如 {"time":"08:00:00","time_zone":"Asia/Shanghai"}），每周用 weekly，每月等规则用 cron。every_seconds 从创建时刻起算，仅用于固定间隔检查，不能代替每天固定钟点。';
+  return `定时提醒与自动化：用 schedule_create 创建，提供简短的 title 和完整的 prompt；prompt 写清到期后要执行的工作、输出和通知条件。参数结构遵循当前工具 schema。${target}默认创建新会话的目标不会自动绑定手机渠道。${timing}使用用户明确的时区或当前会话时区，无法确定时先询问。固定时间重复任务不依赖日历组件，不要用一次性提醒触发后再排下一次。只有工具确认创建成功后才告知已安排。`;
+}
 
 /** The native skill catalog already reflects workspace, scope and invocation policy.
  * Do not infer Office availability from installed packages or a global registry. */
@@ -30,7 +50,7 @@ export function documentGuidance(capabilities: Pick<AssistantCapabilities, 'skil
 
 export function renderAssistantPrompt(capabilities: AssistantCapabilities): string {
   return [
-    ...(capabilities.reminders ? [`定时提醒与自动化：用 schedule_create 创建，提供简短的 title 和完整的 prompt；prompt 写清到期后要执行的工作、输出和通知条件。参数结构遵循当前工具 schema；支持 timing 时把时间规则放在 timing 中。工具支持 target 时，手机渠道的提醒必须显式指定 target={"kind":"session","sessionId":"当前会话的精确 id"}，实际填写当前会话 id；默认创建新会话的目标不会自动绑定手机渠道。一次性用 after_seconds 或 at；每天固定时刻用 daily（例如 {"time":"08:00:00","time_zone":"Asia/Shanghai"}），每周用 weekly，每月等规则用 cron；使用用户明确的时区或当前会话时区，无法确定时先询问。固定时间重复任务不依赖日历组件，不要用一次性提醒触发后再排下一次。every_seconds 从创建时刻起算，仅用于固定间隔检查，不能代替每天固定钟点。只有工具确认创建成功后才告知已安排。`,
+    ...(capabilities.reminders ? [reminderCreation(capabilities.reminderSchema),
     `收到 [SCHEDULE REMINDER] 或 [SCHEDULE REMINDER BATCH] 时，按其中记录的任务内容执行：纯提醒可简短转述，需要搜索、检查或生成内容的任务先完成工作再汇报，不能只复述任务标题或把日历到点通知当作任务已执行。监控条件不满足时整条回复只写“${QUIET_REPLY}”，不发送无变化通知。用户问有哪些自动化任务时用 ${capabilities.automation ? 'nexus_automation list，要取消时用 nexus_automation delete' : 'schedule_list；修改和删除使用当前可见的原生编辑工具'}；原生自动化在 DSH 自动化页面管理。任务按原生记录中的目标会话执行；换会话不会自动更改目标，绑定渠道的送达以实际投递状态为准，跨会话管理不要重复创建。`,] : []),
     ...(capabilities.reminders ? [capabilities.automation
       ? '管理自动化时优先 nexus_automation list：它覆盖同一已绑定聊天的新旧会话。新建前先查询，确认没有满足同一要求的任务后用 schedule_create；需要调整已有任务时用 nexus_automation update/delete，携带查询返回的 id 和 revision，只改时间时保留 prompt。写入或删除后核对工具返回的完整记录，未确认不得声称成功。'

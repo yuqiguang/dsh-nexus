@@ -71,12 +71,29 @@ function when(iso: string): string {
 }
 
 /** One line per reminder for the channel status reply. */
+export function reminderInterval(record: ScheduleRecord | LegacyScheduleRecord): number | undefined {
+  if (record.kind === 'every') return record.everySeconds;
+  const rrule = (record as unknown as { rrule?: unknown }).rrule;
+  if (typeof rrule !== 'string') return;
+  const rule = /^RRULE:(.+)$/m.exec(rrule)?.[1];
+  if (!rule || /(?:^|;)(?:COUNT|UNTIL)=/.test(rule)) return;
+  const frequency = /(?:^|;)FREQ=(MINUTELY|HOURLY)(?:;|$)/.exec(rule)?.[1];
+  if (!frequency || /(?:^|;)(?:BY[A-Z]+|WKST)=/.test(rule)) return;
+  const rawInterval = /(?:^|;)INTERVAL=([^;]+)/.exec(rule)?.[1] ?? '1';
+  if (!/^[1-9]\d*$/.test(rawInterval)) return;
+  const interval = Number(rawInterval) * (frequency === 'MINUTELY' ? 60 : 3600);
+  return Number.isSafeInteger(interval) ? interval : undefined;
+}
+
 export function describeReminders(records: readonly (ScheduleRecord | LegacyScheduleRecord)[]): string[] {
   return records.map(record => {
-    const recurring = record.kind === 'every' ? `每 ${Math.round(record.everySeconds / 60)} 分钟`
+    const interval = reminderInterval(record);
+    const rrule = (record as unknown as { rrule?: unknown }).rrule;
+    const recurring = interval !== undefined ? `每 ${Math.round(interval / 60)} 分钟`
       : record.kind === 'daily' ? `每天 ${record.time}（${record.timeZone}）`
       : record.kind === 'weekly' ? `每周 ${record.weekdays.join('、')} ${record.time}（${record.timeZone}）`
-      : record.kind === 'cron' ? `${record.expression}（${record.timeZone}）` : undefined;
+      : record.kind === 'cron' ? `${record.expression}（${record.timeZone}）`
+      : typeof rrule === 'string' && !/(?:^|;)COUNT=1(?:;|$)/m.test(rrule) ? `重复规则 ${rrule.replace(/\r?\n/g, ' ').slice(0, 240)}` : undefined;
     const rule = recurring ? `${recurring}，下次 ${when(record.scheduledAt)}` : when(record.scheduledAt);
     return `- ${record.id} ${rule}：${record.prompt.length > 60 ? `${record.prompt.slice(0, 60)}…` : record.prompt}`;
   });

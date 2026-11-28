@@ -19,9 +19,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - run: npm ci
+      - run: node --test --test-concurrency=1 test/*.test.mjs
       # The confined pipeline needs bubblewrap and iproute2; the runner image ships iproute2 but not
       # bubblewrap, and the tests skip (with a reason) rather than silently pass when it is missing.
       # Install it so the real isolation keeps being exercised in CI.

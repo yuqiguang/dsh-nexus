@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import { DshChannelBridge, TRANSCRIBED_NOTE, describeToolCall, heartbeatText, type BridgeExtras } from '../src/dsh/bridge.js';
-import { activeLegacyReminders, describeReminders, isQuietReply, pluginInitiated } from '../src/dsh/schedule.js';
+import { activeLegacyReminders, describeReminders, isQuietReply, pluginInitiated, reminderInterval } from '../src/dsh/schedule.js';
+import { briefingText } from '../src/assistant/briefing.js';
 import { sessionIdFor, type ChannelTransport } from '../src/channels/protocol.js';
 
 test('quiet replies and plugin-initiated messages are recognised', () => {
@@ -17,6 +18,20 @@ test('quiet replies and plugin-initiated messages are recognised', () => {
   assert.equal(lines.length, 2);
   assert.match(lines[0]!, /schedule-1 .*9\/20 08:00：带合同/);
   assert.match(lines[1]!, /每 10 分钟，下次 9\/20 09:00：x{60}…/);
+});
+
+test('native RRule reminders retain their recurrence and one-time rules stay out of the monitor list', () => {
+  const recurring = { id: 'rrule-monitor', kind: 'rrule', title: 'check', prompt: '检查价格', scheduledAt: '2026-09-20T01:00:00Z',
+    rrule: 'DTSTART:20260920T000000Z\nRRULE:FREQ=MINUTELY;INTERVAL=5' } as never;
+  const once = { ...recurring as object, id: 'rrule-once', prompt: '带合同',
+    rrule: 'DTSTART:20260920T010000Z\nRRULE:FREQ=DAILY;COUNT=1' } as never;
+  assert.equal(reminderInterval(recurring), 300);
+  assert.equal(reminderInterval(once), undefined);
+  assert.match(describeReminders([recurring])[0]!, /每 5 分钟，下次/);
+  assert.doesNotMatch(describeReminders([once])[0]!, /重复规则/);
+  const briefing = briefingText(Date.parse('2026-09-20T00:00:00Z'), 'Asia/Shanghai', [recurring, once]);
+  assert.match(briefing, /今天的提醒（1）.*\n- rrule-once/);
+  assert.match(briefing, /进行中的监控（1）.*\n- rrule-monitor 每 5 分钟/);
 });
 
 function fixture(heartbeat = { firstMs: 60_000, everyMs: 300_000 }, extras: BridgeExtras = {}) {
