@@ -263,7 +263,7 @@ function fixture() {
   const push = (type: string, data: unknown) => { events.push(ev(seq++, type, data)); return events.at(-1)!; };
   const turn = (n: number, reply: string, reason: unknown = { kind: 'completed' }) => {
     push('turn/start', { turn: n });
-    push('user/message', { id: `u${n}`, role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user' } });
+    push('user/message', { id: `u${n}`, role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user', rpcId: `wechat-service-request-${n}` } });
     push('assistant/message', { turn: n, message: { content: [{ type: 'text', text: reply }] } });
     return push('turn/end', { turn: n, reason });
   };
@@ -292,6 +292,7 @@ test('catch-up delivers the turns nobody sent, reports the turn a crash left ope
   assert.equal(f.marks.get(f.sessionId), 3);
   // A turn the crash left open, closed by repair, with an approval that never got its answer.
   f.push('turn/start', { turn: 5 });
+  f.push('user/message', { content: [{ type: 'text', text: '继续发布' }], source: { kind: 'user', rpcId: 'wechat-service-request-5' } });
   f.push('tool/call', { turn: 5, step: 1, callId: 'c5', name: 'bash', arguments: '{"command":"npm publish","description":"发布"}' });
   f.push('approval/asked', { id: 'a5', toolName: 'bash', callId: 'c5' });
   f.push('turn/end', { turn: 5, reason: { kind: 'interrupted' } });
@@ -316,12 +317,35 @@ test('catch-up delivers the turns nobody sent, reports the turn a crash left ope
   assert.equal(g.marks.get(g.sessionId), 2);
   // A log that still ends inside a turn (the session could not be resumed and repaired) is reported once.
   f.push('turn/start', { turn: 6 });
+  f.push('user/message', { content: [{ type: 'text', text: '继续处理' }], source: { kind: 'user', rpcId: 'wechat-service-request-6' } });
   f.push('tool/call', { turn: 6, step: 1, callId: 'q6', name: 'ask_user_question', arguments: JSON.stringify({ questions: [{ id: 'x', question: '要继续吗？' }] }) });
   await f.bridge.catchUp();
   await f.bridge.catchUp();
   assert.equal(f.texts.length, 4);
   assert.match(f.texts[3]!, /当时在等你回答：要继续吗？/);
   assert.equal(f.marks.get(f.sessionId), 6);
+});
+
+test('catch-up keeps completed, interrupted and unrepaired desktop turns local in the current channel session', async t => {
+  const f = fixture(); t.after(() => f.bridge.close());
+  f.turn(1, '已记录的手机历史'); await f.bridge.catchUp();
+  f.push('turn/start', { turn: 2 });
+  f.push('user/message', { content: [{ type: 'text', text: '电脑聊天' }], source: { kind: 'user' } });
+  f.push('assistant/message', { turn: 2, message: { content: [{ type: 'text', text: 'PRIVATE-DESKTOP-REPLY' }] } });
+  f.push('turn/end', { turn: 2, reason: { kind: 'completed' } });
+  f.push('turn/start', { turn: 3 });
+  f.push('user/message', { content: [{ type: 'text', text: '电脑任务' }], source: { kind: 'user' } });
+  f.push('tool/call', { turn: 3, callId: 'local', name: 'bash', arguments: '{}' });
+  f.push('turn/end', { turn: 3, reason: { kind: 'interrupted' } });
+  await f.bridge.catchUp();
+  assert.equal(f.texts.length, 0);
+  assert.equal(f.marks.get(f.sessionId), 3);
+  f.push('turn/start', { turn: 4 });
+  f.push('user/message', { content: [{ type: 'text', text: '未修复的电脑任务' }], source: { kind: 'user' } });
+  f.push('tool/call', { turn: 4, callId: 'unrepaired', name: 'bash', arguments: '{}' });
+  await f.bridge.catchUp();
+  assert.equal(f.texts.length, 0);
+  assert.equal(f.marks.get(f.sessionId), 4);
 });
 
 test('a bridge mounted after startup catches up at once', async () => {

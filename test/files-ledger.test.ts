@@ -144,7 +144,7 @@ test('the bridge records every saved attachment with the user\'s text and every 
   let seq = 0;
   const push = (type: string, data: unknown) => { events.push({ type, data, seq: seq++ }); return events.at(-1); };
   push('turn/start', { turn: 1 });
-  push('user/message', { id: 'u1', role: 'user', content: [{ type: 'text', text: '做一份预算表发我' }], source: { kind: 'user' } });
+  push('user/message', { id: 'u1', role: 'user', content: [{ type: 'text', text: '做一份预算表发我' }], source: { kind: 'user', rpcId: 'wechat-file-request' } });
   push('deliverables/presented', { turn: 1, files: [{ path: 'outputs/预算表.xlsx' }] });
   push('assistant/message', { turn: 1, message: { content: [{ type: 'text', text: '预算表做好了，合计是公式。' }] } });
   bridge.onEvent(session as never, push('turn/end', { turn: 1, reason: { kind: 'completed' } }));

@@ -16,7 +16,8 @@ async function fixture() {
   const prompts: unknown[] = [];
   const texts: string[] = [];
   const errors: string[] = [];
-  const events: any[] = [{ type: 'turn/start', data: { turn: 0 } }];
+  const events: any[] = [{ type: 'turn/start', data: { turn: 0 } },
+    { type: 'user/message', data: { source: { kind: 'user', rpcId: 'wechat-question-task' }, content: [] } }];
   const session = { id: sessionIdFor(owner.accountId, owner.ownerId, owner.ownerId, 'wechat'), snapshotEvents: () => events };
   const agent = { id: session.id, session };
   let activations = 0;

@@ -1,5 +1,6 @@
 import { scheduleCatalog } from '../dsh/schedule.js';
 import type { ChannelWork } from '../channels/work.js';
+import type { SessionReplySettings } from '../channels/reply-settings.js';
 import { firstAvailable, isNativeMirror, nativeApproval, nativeQuestion } from './interaction.js';
 import { desktopApprovalReceipt, desktopQuestionReceipt } from './receipts.js';
 import { SessionId, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session';
@@ -43,6 +44,7 @@ export { describeToolCall, heartbeatText } from './describe.js';
 /** Optional collaborators: the delivery ledger for catch-up after a restart, the user's time zone for notices, and speech-to-text for voice clips. */
 export interface BridgeExtras {
   channelWork?: ChannelWork;
+  replySettings?: Pick<SessionReplySettings, 'allowsTurn'>;
   ledger?: DeliveryMarks;
   timeZone?: () => string;
   /** WAV in, text out; rejects with `speech_not_configured` when the user set no service. */
@@ -132,12 +134,12 @@ export class DshChannelBridge {
     return `[历史${title}会话 ${sessionId}]\n${text}\n普通聊天回复会进入当前${title}会话；可发送“/s”选择旧会话，或在电脑端打开上述会话。`;
   }
 
-  private deliverableTurn(sessionId: string, events: readonly SessionEvent[], turn: number): boolean {
-    if (!this.historicalChannel(sessionId)) return true;
+  private remoteTurn(sessionId: string, events: readonly SessionEvent[], turn: number): boolean {
     if (this.extras.channelWork) return this.extras.channelWork.remoteTurn(sessionId, events, turn);
     const start = events.findLastIndex(event => event.type === 'turn/start' && event.data.turn === turn);
     if (start < 0) return false;
-    const typed = events.slice(start).filter(event => event.type === 'user/message');
+    const next = events.findIndex((event, index) => index > start && event.type === 'turn/start');
+    const typed = events.slice(start, next < 0 ? events.length : next).filter(event => event.type === 'user/message');
     // Use native origin metadata, never message wording. A desktop turn mixed with a job notice
     // is still local; a WeChat turn admitted before rotation can finish in its original session.
     return typed.length > 0 && typed.every(event => {
@@ -145,6 +147,24 @@ export class DshChannelBridge {
       const rpcId = String((event.data.source as { rpcId?: unknown }).rpcId ?? '');
       return pluginInitiated(event.data) || rpcId.startsWith(`${this.config.channel}-`) || rpcId.includes('-hook-');
     });
+  }
+
+  private deliverableTurn(sessionId: string, events: readonly SessionEvent[], turn: number): boolean {
+    return this.remoteTurn(sessionId, events, turn)
+      || !this.historicalChannel(sessionId) && this.extras.replySettings?.allowsTurn(sessionId, events, turn) === true;
+  }
+
+  /** Approvals and questions keep their original task/call scope, even after desktop follow-ups. */
+  private remoteInteraction(session: Session, callId?: string): boolean {
+    const events = session.snapshotEvents();
+    if (callId) {
+      if (this.extras.channelWork) return this.extras.channelWork.remoteCall(session.id, events, callId);
+      const index = events.findLastIndex(event => event.type === 'tool/call' && event.data.callId === callId);
+      const call = events[index];
+      return call?.type === 'tool/call' && this.remoteTurn(session.id, events.slice(0, index + 1), call.data.turn);
+    }
+    const boundary = events.findLast(event => event.type === 'turn/start' || event.type === 'turn/end');
+    return boundary?.type === 'turn/start' && this.remoteTurn(session.id, events, boundary.data.turn);
   }
 
   /**
@@ -689,12 +709,9 @@ export class DshChannelBridge {
   async ask(request: AskUserQuestionRequest, next: (signal?: AbortSignal) => Promise<AskUserQuestionAnswer>): Promise<AskUserQuestionAnswer> {
     const chatId = request.agent && this.chatOf(request.agent.id);
     if (!chatId || this.stopped) return next();
-    if (this.historicalChannel(request.agent!.id)) {
-      const work = this.extras.channelWork;
-      const remote = work?.questionOrigin(request.questions, request.agent!.id)
-        ?? work?.remoteCall(request.agent!.id, request.agent!.session.snapshotEvents(), request.wait?.callId);
-      if (!remote) return next();
-    }
+    const remoteOrigin = this.extras.channelWork?.questionOrigin(request.questions, request.agent!.id)
+      ?? this.remoteInteraction(request.agent!.session, request.wait?.callId);
+    if (!remoteOrigin) return next();
     const prompts = request.questions.map((question, index) => this.historicalText(request.agent!.id, questionPrompt(question, index, request.questions.length)));
     if (prompts.some(prompt => prompt.length > 2500)) {
       const local = new AbortController();
@@ -778,7 +795,7 @@ export class DshChannelBridge {
   async approve(request: ApprovalRequest, next: (signal?: AbortSignal) => Promise<ApprovalOutcome>): Promise<ApprovalOutcome> {
     const chatId = this.chatOf(request.agent.id);
     if (!chatId || this.stopped) return next();
-    if (this.historicalChannel(request.agent.id) && !this.extras.channelWork?.remoteCall(request.agent.id, request.agent.session.snapshotEvents(), request.callId)) return next();
+    if (!this.remoteInteraction(request.agent.session, request.callId)) return next();
     const call = request.agent.session.snapshotEvents().findLast(event =>
       event.type === 'tool/call' && event.data.callId === request.callId);
     const args = call?.type === 'tool/call' ? call.data.arguments : undefined;

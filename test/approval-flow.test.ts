@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ApprovalRequest, ApprovalOutcome } from '@deepseek-ai/dsh-user-approval';
+import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { DshChannelBridge } from '../src/dsh/bridge.js';
 import { sessionIdFor, type ChannelTransport, type InboundMessage } from '../src/channels/protocol.js';
 import { until } from './helpers.js';
@@ -15,7 +16,10 @@ async function fixture() {
   const texts: string[] = [];
   const deliveries: { chatId: string; text: string; id: string; durable?: boolean }[] = [];
   const errors: string[] = [];
-  const calls: { type: 'tool/call'; data: { callId: string; arguments: string } }[] = [];
+  const calls = [
+    { type: 'turn/start', data: { turn: 1 }, seq: 0, time: 0 },
+    { type: 'user/message', data: { source: { kind: 'user', rpcId: 'wechat-approval-task' }, content: [] }, seq: 1, time: 0 },
+  ] as unknown as SessionEvent[];
   const session = { id: sessionIdFor(owner.accountId, owner.ownerId, owner.ownerId, 'wechat'), snapshotEvents: () => calls };
   const agent = { id: session.id, session };
   let onPrompt: (() => void) | undefined;
@@ -31,7 +35,7 @@ async function fixture() {
   prompts.length = 0;
   function ask(callId: string, args = { command: 'printf hello > result.txt', description: '写入测试文件', sandbox_permissions: 'require_escalated' }, local: (signal?: AbortSignal) => Promise<ApprovalOutcome> = async () => { throw new Error('no desktop'); }) {
     const serialized = JSON.stringify(args);
-    calls.push({ type: 'tool/call', data: { callId, arguments: serialized } });
+    calls.push({ type: 'tool/call', data: { turn: 1, callId, name: 'bash', arguments: serialized }, seq: calls.length, time: 0 } as unknown as SessionEvent);
     return bridge.approve({ agent, callId, toolName: 'bash', reason: '需要在沙盒外执行这一次操作。' } as unknown as ApprovalRequest,
       local);
   }

@@ -1,4 +1,5 @@
 import { channelWorkFixture } from './channel-work-fixture.js';
+import { replySettingsFixture } from './reply-settings-fixture.js';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
@@ -234,18 +235,116 @@ function bridgeFixture(options: { channel?: 'wechat' | 'feishu' | 'wecom'; known
   const ledger = { get: (id: string) => marks.get(id), async set(id: string, turn: number) { marks.set(id, turn); } };
   const codes: string[] = [];
   const rosterPromise = SessionRoster.open(fakeRoster().opener);
+  const replySettings = rosterPromise.then(roster => replySettingsFixture({
+    isBound: id => roster.activeFor(base) === id,
+    events: async id => logs.get(id) ?? [],
+  }).settings);
   const make = async () => {
     const roster = await rosterPromise;
     const bridge = new DshChannelBridge(ctx, transport, owner, dir, code => codes.push(code), { firstMs: options.heartbeatMs ?? 60_000, everyMs: 300_000 }, () => clock, {
-      ledger, channelWork: workFixture.work, timeZone: () => ZONE, ...(options.roster === false ? {} : { sessions: roster }), rotation: () => options.rotation ?? DEFAULT_ROTATION,
+      ledger, channelWork: workFixture.work, replySettings: await replySettings, timeZone: () => ZONE, ...(options.roster === false ? {} : { sessions: roster }), rotation: () => options.rotation ?? DEFAULT_ROTATION,
       ...(options.busy ? { busy: options.busy } : {}),
       memory: { async remember(text, sessionId) { remembered.push({ text, sessionId }); } }, ...(options.formerBases ? { formerBases: options.formerBases } : {}) });
     return bridge;
   };
   const inbound = (messageId: string, text: string): InboundMessage => ({ messageId, text, chatId: owner.ownerId, senderId: owner.ownerId, chatType: 'p2p' });
-  return { make, channelWork: workFixture.work, owner, base, logs, sessionOf, created, resolved, cancelled, roster: rosterPromise, prompts, texts, remembered, codes, marks, inbound, advance: (ms: number) => { clock += ms; }, now: () => clock,
+  return { make, channelWork: workFixture.work, replySettings, owner, base, logs, sessionOf, created, resolved, cancelled, roster: rosterPromise, prompts, texts, remembered, codes, marks, inbound, advance: (ms: number) => { clock += ms; }, now: () => clock,
     workspace, attached, dir, elsewhere, cwds, tasks, schedule, running, selections, catalog,
     archive: (sessionId: string) => { archivedSessionIds.push(sessionId); } };
+}
+
+for (const channel of ['wechat', 'feishu', 'wecom'] as const) {
+  test(`${channel}: current-session replies follow the message source and desktop sync persists without replaying earlier local replies`, async t => {
+    const f = bridgeFixture({ channel, knownChats: async () => ['rot-owner'] }); const bridge = await f.make(); t.after(() => bridge.close());
+    await bridge.receive(f.inbound('prime', '手机发起'));
+    const session = f.sessionOf(f.base);
+    const local = userTurn(1, '电脑普通聊天', 'DESKTOP-PRIVATE', T0);
+    local.splice(-1, 1, ev('deliverables/presented', { turn: 1, files: [{ path: 'missing-desktop-private.txt' }] }),
+      ev('turn/end', { turn: 1, reason: { kind: 'completed' } }));
+    session.snapshotEvents().push(...local);
+    bridge.onEvent(session as never, local.at(-1)); await bridge.drain();
+    assert.equal(f.texts.length, 0, 'neither local text nor local file notices reach the phone');
+    const mobile = userTurn(2, '手机聊天', 'MOBILE-REPLY', T0);
+    mobile.find(event => event.type === 'user/message')!.data.source.rpcId = `${channel}-mobile-request`;
+    session.snapshotEvents().push(...mobile);
+    bridge.onEvent(session as never, mobile.at(-1)); await bridge.drain();
+    assert.deepEqual(f.texts, ['MOBILE-REPLY']);
+    const settings = await f.replySettings;
+    await settings.handle('save', { sessionId: f.base, revision: 0, syncDesktopReplies: true });
+    f.marks.set(f.base, 0); await bridge.catchUp();
+    assert.ok(!f.texts.includes('DESKTOP-PRIVATE'), 'enabling does not backfill earlier desktop replies');
+    const synced = userTurn(3, '电脑继续聊天', 'DESKTOP-SYNCED', T0);
+    session.snapshotEvents().push(...synced);
+    bridge.onEvent(session as never, synced.at(-1)); await bridge.drain();
+    assert.equal(f.texts.at(-1), 'DESKTOP-SYNCED');
+    await settings.handle('save', { sessionId: f.base, revision: 1, syncDesktopReplies: false });
+    const disabled = userTurn(4, '关闭后电脑聊天', 'DESKTOP-DISABLED', T0);
+    session.snapshotEvents().push(...disabled);
+    bridge.onEvent(session as never, disabled.at(-1)); await bridge.drain();
+    assert.ok(!f.texts.includes('DESKTOP-DISABLED'));
+    await settings.handle('save', { sessionId: f.base, revision: 2, syncDesktopReplies: true });
+    await bridge.close();
+    session.snapshotEvents().push(...userTurn(5, '离线期间电脑聊天', 'DESKTOP-AFTER-RESTART', T0));
+    const restarted = await f.make(); t.after(() => restarted.close());
+    await restarted.resumeBound(); await restarted.catchUp();
+    assert.equal(f.texts.at(-1), 'DESKTOP-AFTER-RESTART', 'the enabled preference survives a bridge restart');
+    assert.deepEqual(f.codes, []);
+  });
+
+  test(`${channel}: reply sync belongs to one session and historical desktop work stays local until that session is selected again`, async t => {
+    const f = bridgeFixture({ channel }); const bridge = await f.make(); t.after(() => bridge.close());
+    await bridge.receive(f.inbound('prime', '手机发起'));
+    const session = f.sessionOf(f.base);
+    session.snapshotEvents().push(...userTurn(1, '已有会话', 'LOCAL', T0));
+    const settings = await f.replySettings;
+    await settings.handle('save', { sessionId: f.base, revision: 0, syncDesktopReplies: true });
+    await bridge.receive(f.inbound('new', '/new'));
+    const next = `${f.base}-1`;
+    assert.equal((await settings.handle('get', { sessionId: next })).syncDesktopReplies, false);
+    await assert.rejects(settings.handle('save', { sessionId: f.base, revision: 1, syncDesktopReplies: true }), /channel_session_changed/);
+    session.snapshotEvents().push(...userTurn(2, '旧会话电脑聊天', 'HISTORICAL-DESKTOP', T0));
+    bridge.onEvent(session as never, session.snapshotEvents().at(-1)); await bridge.drain();
+    const fresh = f.sessionOf(next);
+    fresh.snapshotEvents().push(...userTurn(1, '新会话电脑聊天', 'NEW-SESSION-DESKTOP', T0));
+    bridge.onEvent(fresh as never, fresh.snapshotEvents().at(-1)); await bridge.drain();
+    assert.ok(!f.texts.some(text => /HISTORICAL-DESKTOP|NEW-SESSION-DESKTOP/.test(text)));
+    await bridge.receive(f.inbound('select-old', '/s 0'));
+    assert.equal((await settings.handle('get', { sessionId: f.base })).syncDesktopReplies, true);
+    session.snapshotEvents().push(...userTurn(3, '切回后电脑聊天', 'SELECTED-SESSION-DESKTOP', T0));
+    bridge.onEvent(session as never, session.snapshotEvents().at(-1)); await bridge.drain();
+    assert.equal(f.texts.at(-1), 'SELECTED-SESSION-DESKTOP');
+  });
+
+  test(`${channel}: current desktop tasks keep interactions local; default desktop heartbeats are silent`, async t => {
+    const f = bridgeFixture({ channel, heartbeatMs: 2 }); const bridge = await f.make(); t.after(() => bridge.close());
+    await bridge.receive(f.inbound('prime', '手机发起'));
+    const session = f.sessionOf(f.base);
+    session.append('turn/start', { turn: 1 });
+    session.append('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '电脑任务' }] });
+    session.append('tool/call', { turn: 1, callId: 'desktop-call', name: 'coder_task', arguments: '{}' });
+    await f.channelWork.record('ct-11111111', session as never, 'desktop-call', f.dir);
+    const agent = { id: f.base, session };
+    const questions = [{ id: 'q', question: 'Local question', options: [{ label: 'OK' }] }];
+    const answer = { answers: [{ id: 'q', selected: ['OK'] }] };
+    const before = f.texts.length;
+    bridge.onEvent(session as never, ev('step/start', { turn: 1 }));
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(f.texts.length, before, 'desktop progress does not notify the phone by default');
+    await (await f.replySettings).handle('save', { sessionId: f.base, revision: 0, syncDesktopReplies: true });
+    assert.equal(await bridge.approve({ agent, callId: 'desktop-call', toolName: 'bash' } as never, async () => 'allowed-once'), 'allowed-once');
+    assert.deepEqual(await bridge.ask({ agent, questions, wait: { callId: 'desktop-call' } } as never, async () => answer), answer);
+    assert.deepEqual(await f.channelWork.withQuestions('ct-11111111', questions, () => bridge.ask({ agent, questions } as never, async () => answer)), answer);
+    assert.deepEqual(await bridge.ask({ agent, questions } as never, async () => answer), answer);
+    await bridge.drain();
+    assert.equal(f.texts.length, before, 'reply sync does not change the scope of task interactions');
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+    const completedMobile = userTurn(2, '已经完成的手机聊天', 'done', T0);
+    completedMobile.find(event => event.type === 'user/message')!.data.source.rpcId = `${channel}-completed-request`;
+    session.snapshotEvents().push(...completedMobile);
+    assert.deepEqual(await bridge.ask({ agent, questions } as never, async () => answer), answer);
+    await bridge.drain();
+    assert.equal(f.texts.length, before, 'an unrelated question cannot reuse the last completed mobile turn');
+  });
 }
 
 test('legacy daily rotation settings keep native history and tasks across days and restart, without memory', async t => {
@@ -644,7 +743,7 @@ test('desktop turns in historical WeChat sessions stay local, including recovery
   old.snapshotEvents().push(...userTurn(1, 'before', 'current desktop reply', T0));
   bridge.onEvent(old as never, old.snapshotEvents().at(-1));
   await bridge.drain();
-  assert.equal(f.texts.at(-1), 'current desktop reply');
+  assert.deepEqual(f.texts, [], 'desktop replies also stay local in the current bound session');
   await bridge.receive(f.inbound('new', '/new'));
   const next = `${f.base}-1`;
   const before = f.texts.length;
@@ -1043,7 +1142,7 @@ for (const channel of ['wechat', 'feishu', 'wecom'] as const) {
     assert.ok(!f.texts.some(text => text.includes('LOCAL-JOB-RESULT')));
   });
 
-  test(`${channel}: original channel task still asks and reports after later desktop activity`, async t => {
+  for (const historical of [false, true]) test(`${channel}: original channel task still asks and reports after later desktop activity (${historical ? 'historical' : 'current'} session)`, async t => {
     const f = bridgeFixture({ channel }); const bridge = await f.make(); t.after(() => bridge.close());
     const old = f.sessionOf(f.base);
     old.append('turn/start', { turn: 1 });
@@ -1053,12 +1152,16 @@ for (const channel of ['wechat', 'feishu', 'wecom'] as const) {
     await f.channelWork.bindJob('ct-22222222', 'coder-2');
     old.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
     await bridge.receive(f.inbound('prime', 'before'));
-    await bridge.receive(f.inbound('new', '/new'));
+    if (historical) await bridge.receive(f.inbound('new', '/new'));
     old.snapshotEvents().push(...userTurn(2, 'desktop followup', 'local', T0));
+    const agent = { id: f.base, session: old };
+    assert.equal(await bridge.approve({ agent, callId: 'remote-task', toolName: 'bash' } as never, async () => 'allowed-once'), 'allowed-once');
+    await bridge.drain();
+    assert.ok(f.texts.some(text => text.includes('已在电脑端允许')), 'desktop approval still produces a receipt for the mobile task');
     const questions = [{ id: 'q', question: 'Original task approval', options: [{ label: 'OK' }] }];
     const pending = f.channelWork.withQuestions('ct-22222222', questions, () => bridge.ask({ agent: { id: f.base, session: old }, questions } as never, () => new Promise(() => {})));
     await new Promise(resolve => setImmediate(resolve));
-    const prompt = f.texts.at(-1)!; assert.match(prompt, /历史.*会话/);
+    const prompt = f.texts.at(-1)!; if (historical) assert.match(prompt, /历史.*会话/);
     const token = /回答 ([a-f0-9]{32}) 内容/.exec(prompt)![1];
     await bridge.receive(f.inbound('answer', `/answer ${token} 1`));
     assert.deepEqual((await pending).answers[0]!.selected, ['OK']);
@@ -1073,6 +1176,6 @@ for (const channel of ['wechat', 'feishu', 'wecom'] as const) {
     bridge.onEvent(old as never, old.snapshotEvents().at(-1)); await bridge.drain();
     assert.ok(f.texts.some(text => text.includes('ORIGINAL-REMOTE-JOB')));
     await bridge.receive(f.inbound('followup', 'ordinary'));
-    assert.equal(f.prompts.at(-1)?.sessionId, `${f.base}-1`);
+    assert.equal(f.prompts.at(-1)?.sessionId, historical ? `${f.base}-1` : f.base);
   });
 }

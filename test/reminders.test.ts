@@ -47,7 +47,7 @@ function fixture(heartbeat = { firstMs: 60_000, everyMs: 300_000 }, extras: Brid
 
 test('a plugin-initiated turn whose reply is 静默 is not delivered, but user turns and real reminders are', async () => {
   const { turn, texts } = fixture();
-  await turn(1, { kind: 'user' }, '静默');
+  await turn(1, { kind: 'user', rpcId: 'wechat-user-request' }, '静默');
   assert.deepEqual(texts, ['静默'], 'the user asked for it: deliver even a quiet-looking reply');
   await turn(2, { kind: 'plugin', plugin: 'schedule' }, '静默');
   assert.equal(texts.length, 1);
@@ -79,7 +79,7 @@ test('a long WeChat user turn sends one progress reminder; pushed turns and fini
   texts.length = 0;
   // A user turn: one beat names the running tool; later steps cannot spend more unsolicited replies.
   push('turn/start', { turn: 2 });
-  push('user/message', { id: 'u2', role: 'user', content: [{ type: 'text', text: '整理一下仓库' }], source: { kind: 'user' } });
+  push('user/message', { id: 'u2', role: 'user', content: [{ type: 'text', text: '整理一下仓库' }], source: { kind: 'user', rpcId: 'wechat-user-request' } });
   bridge.onEvent(session as never, push('step/start', { turn: 2, step: 1 }));
   push('tool/call', { turn: 2, step: 1, callId: 'c1', name: 'bash', arguments: JSON.stringify({ command: 'npm test', description: '跑测试' }) });
   advance(90_000);
@@ -124,9 +124,9 @@ test('heartbeat text picks a readable detail from the tool arguments and truncat
 
 test('a voice question is answered in text, exactly like a typed one', async () => {
   const { turn, texts } = fixture({ firstMs: 60_000, everyMs: 300_000 });
-  await turn(1, { kind: 'user' }, '明天下午三点。', `几点开会？${TRANSCRIBED_NOTE}`);
+  await turn(1, { kind: 'user', rpcId: 'wechat-user-request' }, '明天下午三点。', `几点开会？${TRANSCRIBED_NOTE}`);
   assert.deepEqual(texts, ['明天下午三点。'], 'a transcribed question gets the ordinary text reply');
-  await turn(2, { kind: 'user' }, '好的。', '写下来');
+  await turn(2, { kind: 'user', rpcId: 'wechat-user-request' }, '好的。', '写下来');
   assert.deepEqual(texts, ['明天下午三点。', '好的。']);
   await turn(3, { kind: 'plugin', plugin: 'schedule' }, '提醒：带合同', `带合同${TRANSCRIBED_NOTE}`);
   assert.equal(texts.at(-1), '提醒：带合同');

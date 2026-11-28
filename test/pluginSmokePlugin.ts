@@ -58,6 +58,7 @@ export function apply(ctx: Context, config: { phase: number; triggerFile: string
     if (config.phase === 10) {
       assert.equal((await request('list')).status, 404);
       assert.equal((await coderRequest('list')).status, 404);
+      assert.equal((await send(new Request('dsh-app://dsh/api/nexus-replies/get', { method: 'POST' }))).status, 404);
       assert.equal((await send(new Request('dsh-app://dsh/api/nexus-modules/list', { method: 'POST' }))).status, 404);
       assert.equal(ctx.clientModules.clientPath(packageName), undefined);
       assert.equal((await documentStatus()).status, 404);
@@ -72,6 +73,13 @@ export function apply(ctx: Context, config: { phase: number; triggerFile: string
       checks.push('uninstall_preserves_module_settings');
     } else {
       await until(async () => (await request('list')).status === 200, 'installed bundle did not activate', 10_000);
+      const replySession = 'nexus-wechat-' + 'c'.repeat(32);
+      const replyPreference = await rpc('replies', 'get', { sessionId: replySession });
+      assert.deepEqual(replyPreference, { ok: true, value: { sessionId: replySession, bound: false, revision: 0, syncDesktopReplies: false } });
+      const unboundSync = await rpc('replies', 'save', { sessionId: replySession, revision: 0, syncDesktopReplies: true });
+      assert.equal(unboundSync.ok, false);
+      assert.equal(unboundSync.error.code, 'channel_session_changed');
+      checks.push('session_reply_rpc_default_off', 'session_reply_sync_requires_current_binding');
       const client = ctx.clientModules.clientPath(packageName);
       assert.ok(client);
       assert.ok(realpathSync(client).startsWith(realpathSync(config.packageDir) + sep), 'client must come from the installed tarball');

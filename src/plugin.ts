@@ -19,6 +19,8 @@ import { installCoders } from './coders/index.js';
 import { Connectors, type ConnectorsDeps } from './connectors/index.js';
 import { FileLedger, installFileFind } from './files/index.js';
 import { SessionRoster } from './sessions/index.js';
+import { SessionReplySettings } from './channels/reply-settings.js';
+import { storedEvents } from './dsh/history.js';
 import { CoderInstaller, managedLayout, type NpmRunner } from './coders/install.js';
 import { CodersManager, type ManagerDeps } from './coders/manager.js';
 import { CoderSettingsStore } from './coders/settings.js';
@@ -154,12 +156,18 @@ export async function apply(ctx: Context, config: { workspaceRoot?: string; conf
   ctx.effect(() => () => { void sessions.close(); });
   const channelWork = await ChannelWork.open(ctx.storageDomain, sessions);
   ctx.effect(() => () => { void channelWork.close(); });
+  const replySettings = await SessionReplySettings.open(ctx.storageDomain, {
+    isBound: sessionId => registry.bound().includes(sessionId),
+    events: async sessionId => ctx.sessions.get(SessionId(sessionId))?.snapshotEvents() ?? storedEvents(ctx, SessionId(sessionId)),
+  });
+  ctx.effect(() => () => replySettings.close());
+  registerRpc(ctx, 'nexus-replies', ['get', 'save'], (method, payload) => replySettings.handle(method, payload));
   ctx.effect(() => ctx.jobs.events.subscribe({ owners: 'scope' }, event => channelWork.jobEvent(event)));
   ctx.on('agent/inbox/inserted', ({ agent, message }) => channelWork.noticeMessage(agent.id, message, report));
   ctx.on('tools/pre-execute', (exec, next) => channelWork.withCall(exec, next), { prepend: true });
   ctx.on('tools/execute', (exec, next) => channelWork.withCall(exec, next), { prepend: true });
   let coderTasks: (() => readonly TaskRecord[]) | undefined;
-  const channels = await installChannels(ctx, workspace, legacy, undefined, registry, { ledger, timeZone, files, sessions, channelWork,
+  const channels = await installChannels(ctx, workspace, legacy, undefined, registry, { ledger, timeZone, files, sessions, channelWork, replySettings,
     busy: async sessionIds => (coderTasks?.() ?? []).some(task => isActive(task) && sessionIds.includes(task.ownerSession)),
     memory: { remember: (text, sessionId) => ctx.get('nexusMemoryRuntime')?.summarize(text, sessionId) ?? Promise.resolve(undefined) },
     transcribe: (wav, signal) => assistant ? assistant.transcribe(wav, signal) : Promise.reject(new ChannelError('speech_not_configured')) });
