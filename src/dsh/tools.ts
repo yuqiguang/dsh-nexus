@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext, ToolExecutionResult } from '@deepseek-ai/dsh-tools';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 
 /** A root caller supplies its real Agent and signal; the host creates the execution token. */
 export type NativeToolContext = Pick<ToolRunContext, 'agent' | 'signal'> & {
@@ -11,9 +11,11 @@ export type NativeToolContext = Pick<ToolRunContext, 'agent' | 'signal'> & {
 export async function executeNativeTool(ctx: Context, name: string, args: Record<string, unknown>, exec: NativeToolContext, callId: ToolCallId): Promise<ToolExecutionResult> {
   const tools = ctx.tools as unknown as {
     setExecutor?: unknown;
+    setRoot?: unknown;
     execute(input: unknown): Promise<ToolExecutionResult | { results: { callId: ToolCallId; result: ToolExecutionResult }[]; additionalContexts?: ToolExecutionResult['additionalContexts'] }>;
   };
-  if (typeof tools.setExecutor !== 'function') {
+  // 0.2.3 selects a root registry with setRoot; both public registry APIs run batches.
+  if (typeof tools.setExecutor !== 'function' && typeof tools.setRoot !== 'function') {
     return await tools.execute({ name, arguments: args, agent: exec.agent, callId,
       rootCallId: exec.rootCallId, parent: exec.token, signal: exec.signal }) as ToolExecutionResult;
   }

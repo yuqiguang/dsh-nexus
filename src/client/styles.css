@@ -106,3 +106,11 @@ html[data-nexus-chat-fold=on] [data-chat-flow-kind=system-prompt] { display: non
 .nexus-update-body > .nexus-channel-card { border: 0; border-radius: 0; margin: 0; padding: 0; }
 
 .nexus-coder-history { margin-top: 6px; font-size: 12px; }
+.nexus-deployments { border-top: 1px solid var(--border-color, #ddd); margin-top: 16px; padding-top: 12px; }
+.nexus-deployments form, .nexus-deployments form label { display: grid; gap: 6px; }
+.nexus-deployments form { gap: 10px; margin: 12px 0; }
+.nexus-deployments input, .nexus-deployments textarea, .nexus-deployments select { max-width: 100%; min-width: 0; }
+.nexus-deployments textarea { min-height: 60px; }
+.nexus-deployments code { overflow-wrap: anywhere; }
+.nexus-deployments pre { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nexus-deploy-steps { padding-left: 20px; }

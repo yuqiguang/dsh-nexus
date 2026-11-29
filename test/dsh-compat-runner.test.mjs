@@ -17,7 +17,13 @@ test('host snapshots pin all public DSH packages and preserve unrelated locked d
   const current = compatibilityManifest(source, '0.2.2-rc.5', { '@deepseek-ai/cordis': '~4.1.0', zod: '4.6.6' });
   assert.equal(current.devDependencies.zod, '4.6.6');
   assert.equal(current.peerDependencies['@deepseek-ai/cordis'], '~4.1.0');
-  assert.throws(() => compatibilityManifest(source, '0.2.2-rc.5', { react: '*' }));
+  const preview = compatibilityManifest(source, '0.2.3-alpha.3', { '@deepseek-ai/cordis': '~4.2.0-alpha.2', react: '^19.3.1', 'react-dom': '^19.3.1' });
+  assert.equal(preview.peerDependencies.react, '^19.3.1');
+  assert.equal(preview.devDependencies.react, '^19.3.1');
+  assert.equal(preview.devDependencies['react-dom'], '^19.3.1');
+  assert.equal(preview.peerDependencies['react-dom'], undefined);
+  assert.equal(source.peerDependencies.react, '18.3.1');
+  assert.throws(() => compatibilityManifest(source, '0.2.2-rc.5', { 'react-router': '*' }));
   for (const version of ['0.3.0-alpha.1', '../profile', 'latest', '0.1.9']) assert.throws(() => compatibilityManifest(source, version));
 });
 

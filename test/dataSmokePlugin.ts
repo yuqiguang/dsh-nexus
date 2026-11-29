@@ -7,8 +7,9 @@
  */
 import assert from 'node:assert/strict';
 import type { Context } from '@deepseek-ai/cordis';
+import { smokeCookie } from './helpers.js';
 import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-host-webserver';
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
@@ -98,8 +99,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
 
   async function run() {
     const origin = `http://127.0.0.1:${ctx.webServer.port}`;
-    const exchange = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual' });
-    const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await smokeCookie(ctx, origin);
     const turn = async (messageId: string, text: string) => {
       await bridge.receive(inbound(messageId, text));
       await ctx.agents.get(sessionId)!.whenIdle();

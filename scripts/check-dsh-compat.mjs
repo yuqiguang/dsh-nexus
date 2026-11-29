@@ -25,8 +25,8 @@ export function compatibilityManifest(source, version, hostLibraries = {}) {
     }
   }
   for (const [name, range] of Object.entries(hostLibraries)) {
-    if (!['@deepseek-ai/cordis', 'zod'].includes(name) || !semver.validRange(range)) throw new Error('Invalid host library requirement.');
-    manifest.peerDependencies[name] = range;
+    if (!['@deepseek-ai/cordis', 'zod', 'react', 'react-dom'].includes(name) || !semver.validRange(range)) throw new Error('Invalid host library requirement.');
+    if (name !== 'react-dom') manifest.peerDependencies[name] = range;
     manifest.devDependencies[name] = range;
   }
   return manifest;
@@ -61,7 +61,7 @@ async function run() {
   // Validate every target before creating or installing anything.
   const targets = options.versions.map(version => ({ version, manifest: compatibilityManifest(source, version) }));
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: projectRoot, encoding: 'utf8' })
-    .split('\0').filter(name => /^(?:src\/|test\/|scripts\/|locale\/|validation\/|docs\/CODER_VERIFICATION\.md$)/.test(name)
+    .split('\0').filter(name => /^(?:src\/|test\/|scripts\/|locale\/|validation\/|examples\/static-ssh\/|docs\/CODER_VERIFICATION\.md$)/.test(name)
       || /^(?:[^/]+\.md|package(?:-lock)?\.json|tsconfig\.json|cordis\.patch\.yml|LICENSE)$/.test(name));
   const output = await mkdtemp(join(tmpdir(), 'nexus-dsh-compat-'));
   const sourceRoot = join(output, 'source');
@@ -135,11 +135,12 @@ async function run() {
       }
     };
     try {
-      const libraryRequests = [['@deepseek-ai/dsh', 'dependencies.@deepseek-ai/cordis'], ['@deepseek-ai/dsh-storage-domain', 'dependencies.zod']];
+      const libraryRequests = [['@deepseek-ai/dsh', 'dependencies.@deepseek-ai/cordis'], ['@deepseek-ai/dsh-storage-domain', 'dependencies.zod'],
+        ['@deepseek-ai/dsh-client-ui-renderer', 'devDependencies.react'], ['@deepseek-ai/dsh-client-ui-renderer', 'devDependencies.react-dom']];
       const metadata = await Promise.all(libraryRequests.map(([name, field]) => exec(process.execPath,
         [npmCli, 'view', `${name}@${target.version}`, field, '--json', '--registry=https://registry.npmjs.org/', ...(options.offline ? ['--offline'] : [])],
         { cwd: root, env, timeout: 60_000 })));
-      const hostLibraries = Object.fromEntries(['@deepseek-ai/cordis', 'zod'].map((name, index) => {
+      const hostLibraries = Object.fromEntries(['@deepseek-ai/cordis', 'zod', 'react', 'react-dom'].map((name, index) => {
         const range = JSON.parse(metadata[index].stdout);
         if (typeof range !== 'string' || !semver.validRange(range)) throw new Error(`Cannot determine the host ${name} requirement.`);
         return [name, range];
@@ -150,7 +151,7 @@ async function run() {
       // one install. Re-resolve only the host packages, retaining other locks.
       const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
       for (const path of Object.keys(lock.packages)) {
-        if (/(?:^|\/)node_modules\/@deepseek-ai\//.test(path)) delete lock.packages[path];
+        if (/(?:^|\/)node_modules\/@deepseek-ai\//.test(path) || /^node_modules\/(?:react|react-dom|scheduler)$/.test(path)) delete lock.packages[path];
       }
       lock.packages[''] = { ...lock.packages[''], devDependencies: manifest.devDependencies, peerDependencies: manifest.peerDependencies };
       await writeFile(join(root, 'package-lock.json'), JSON.stringify(lock, null, 2) + '\n');
@@ -162,6 +163,8 @@ async function run() {
       if (installed.version !== target.version || !semver.satisfies(process.version, nodeRequirement)) {
         throw new Error(`DSH ${target.version} requires Node ${nodeRequirement}; running ${process.version}.`);
       }
+      host.clientLibraries = Object.fromEntries(await Promise.all(['react', 'react-dom'].map(async name => [name,
+        JSON.parse(await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8')).version])));
       // Compile, test and pack the real product contract. Exact peers were only
       // needed to resolve this fixture's dependency tree, not to narrow support.
       const productManifest = { ...source, devDependencies: manifest.devDependencies };

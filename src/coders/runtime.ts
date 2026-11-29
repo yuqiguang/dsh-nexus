@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { dirname, isAbsolute, join } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import { onPath } from './install.js';

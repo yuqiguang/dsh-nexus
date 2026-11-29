@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Session, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { channelWorkFixture } from './channel-work-fixture.js';
 
 export function workEvents(channel: string, remote: boolean, callId: string, turn = 1): SessionEvent[] {
@@ -19,6 +20,8 @@ for (const channel of ['wechat', 'feishu', 'wecom']) test(`${channel}: persisten
   await work.record('ct-11111111', session, 'root', '/workspace'); await work.bindJob('ct-11111111', 'coder-1');
   events.push(...workEvents(channel, false, 'desktop', 2));
   await work.record('ct-22222222', session, 'desktop', '/workspace');
+  await work.withTaskOrigin('ct-11111111', owner, '/workspace', () => work.record('rel-phone', session, 'fresh-release', '/workspace'));
+  await work.record('rel-desktop', session, 'desktop', '/workspace');
   assert.equal(work.visibleHistory('ct-11111111', viewer, '/workspace'), true);
   assert.equal(work.visibleHistory('ct-22222222', viewer, '/workspace'), false);
   assert.equal(work.visibleHistory('ct-11111111', viewer, '/elsewhere'), false);
@@ -35,6 +38,11 @@ for (const channel of ['wechat', 'feishu', 'wecom']) test(`${channel}: persisten
   await work.withCall({ agent: { id: owner, session }, callId: 'nested', rootCallId: 'root' } as never, async () => assert.equal(work.remoteCall(owner, [], 'nested'), true));
   assert.equal(work.remoteCall(owner, [], 'nested'), false);
   const restarted = fixture.reopen();
+  const deploymentMessage = (releaseId: string) => createUserMessage({ source: { kind: 'nexus-deployment', requestId: 'fixture', releaseId, summary: '执行部署' }, content: [] });
+  assert.equal(restarted.remoteMessage(owner, deploymentMessage('rel-phone')), true);
+  assert.equal(restarted.remoteMessage(owner, deploymentMessage('rel-desktop')), false);
+  assert.equal(restarted.remoteMessage(owner, deploymentMessage('unknown-release')), false);
+  assert.equal(restarted.remoteMessage(viewer, deploymentMessage('rel-phone')), false);
   const notice = (task: string, job = 'coder-1', coder = 'Codex') => ({ source: { kind: 'tool-jobs', form: 'notice' }, content: [{ type: 'text', text: `background job ${job} (coder: ${coder} [${task}]: build) completed` }] }) as unknown as UserMessage;
   for (const coder of ['Codex', 'Claude Code', 'Gemini CLI']) {
     assert.equal(restarted.remoteMessage(owner, notice('ct-11111111', 'coder-1', coder)), true);

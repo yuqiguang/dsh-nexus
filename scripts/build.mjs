@@ -20,7 +20,7 @@ for (const path of ['src/documents', 'src/client/DocumentSettings.js', 'test/doc
   if (path.endsWith('.js')) await rm(`${projectRoot}/${outName}/${path}.map`, { force: true });
 }
 
-const compilation = spawnSync(process.execPath, ['--max-old-space-size=640', 'node_modules/typescript/bin/tsc', '--outDir', outName], {
+const compilation = spawnSync(process.execPath, ['--max-old-space-size=768', 'node_modules/typescript/bin/tsc', '--outDir', outName], {
   cwd: projectRoot, stdio: 'inherit',
 });
 if (compilation.status !== 0) process.exit(compilation.status ?? 1);

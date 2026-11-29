@@ -39,7 +39,7 @@ test('every supported host release passes every DSH peer; 0.3.0 and older lines 
 });
 
 test('npm accepts the pinned development hosts and current desktop without prerelease options', () => {
-  for (const version of ['0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.2-rc.5', '0.2.2']) {
+  for (const version of ['0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.2-rc.5', '0.2.2', '0.2.3-alpha.3']) {
     for (const [name, range] of dshPeers) {
       assert.equal(semver.satisfies(version, range), true, `${name} excludes ${version} under npm defaults`);
     }

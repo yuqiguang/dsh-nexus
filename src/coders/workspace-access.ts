@@ -11,7 +11,7 @@ import { isInside } from './rules.js';
 import { workspaceScope } from './verify.js';
 import { sessionDirectory } from '../dsh/working-directory.js';
 
-interface DirectLease { owner: string; agents: Set<string>; scopes: readonly string[]; release: () => void; open: boolean; shares: number; jobs: Set<string> }
+interface DirectLease { owner: string; agents: Set<string>; scopes: readonly string[]; release: () => void; open: boolean; shares: number; jobs: Set<string>; exclusive?: boolean }
 const CODER_CONFLICT = '该工作区正在执行编码任务，未执行本次修改/命令。请先查看 coder_status；需补充编码任务时使用 coder_steer，避免同时修改。';
 const DIRECT_CONFLICT = '另一个会话正在该工作区执行命令或修改，未执行本次修改/命令。请等待其完成，或在该会话用 job_output/job_kill 处理后台任务。';
 const OWN_PARTIAL = '本会话的后台任务正在使用该工作区，本次操作还涉及另一个工作区，未执行。请把命令限定在同一工作区，或等后台任务结束后再执行。';
@@ -44,6 +44,17 @@ export class WorkspaceAccess {
     const release = await this.queue.acquire(signal, scope);
     const scopes = [scope]; this.coders.add(scopes);
     return () => { this.coders.delete(scopes); release(); };
+  }
+  /** Keep a deployment's source stable between native calls without granting any tool permission. */
+  async withProject<T>(agent: NonNullable<ToolExecution['agent']>, cwd: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+    const scope = await workspaceScope(await canonical(cwd), signal);
+    signal.throwIfAborted();
+    const release = this.queue.tryAcquire([scope]);
+    if (!release) throw new Error('项目仍有编码任务或命令在执行，请等待结束后准备或操作发布。');
+    const lease: DirectLease = { owner: this.rootOf(agent), agents: new Set([agent.id]), scopes: [scope], release, open: true, shares: 0, jobs: new Set(), exclusive: true };
+    this.direct.add(lease);
+    try { return await this.execution.run(lease, run); }
+    finally { lease.open = false; this.finish(lease); }
   }
   close() { this.queue.close(); }
 
@@ -96,6 +107,7 @@ export class WorkspaceAccess {
       if ([...this.coders].some(active => overlaps(active, scopes))) throw new Error(CODER_CONFLICT);
       const held = [...this.direct].filter(lease => overlaps(lease.scopes, scopes));
       if (!held.length) throw new Error(CODER_CONFLICT);
+      if (held.some(lease => lease.exclusive)) throw new Error('项目正在准备或执行发布，请等待部署任务结束后再修改文件或执行其他命令。');
       if (held.some(lease => lease.owner !== owner)) throw new Error(DIRECT_CONFLICT);
       // Pin the shared lease so it outlives this call and adopts any background job it starts.
       const shared = held.find(lease => scopes.every(scope => lease.scopes.some(root => isInside(root, scope))));

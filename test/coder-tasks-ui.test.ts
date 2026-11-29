@@ -280,7 +280,23 @@ test('task panel displays retry source, attempt, scheduled time and stop reason 
 import { taskFeeds, type TaskFeedApi } from '../src/client/CoderTaskFeed.js';
 import { coderTaskDock, coderTaskTrigger, installTaskPlacement, type TaskSlots, type TriggerProps } from '../src/client/CoderTaskPlacement.js';
 import type { TaskSummary } from '../src/coders/presentation.js';
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots';
+import * as HostSlots from '@deepseek-ai/dsh-client-ui-slots';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+
+// 0.2.3 publishes the client implementation through its public ModuleLoader bundle.
+// Execute that bundle in this realm so the real core's arrays retain native prototypes.
+const SlotCore = typeof HostSlots.SlotCore === 'function' ? HostSlots.SlotCore : await (async () => {
+  const source = await readFile(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-client-ui-slots/client'), 'utf8');
+  let exported: { SlotCore?: unknown } | undefined;
+  new Function('window', source)({ __ModuleLoader__: { load(definition: { id: string; factory(require: (name: string) => never): { SlotCore?: unknown } }) {
+    assert.equal(definition.id, '@deepseek-ai/dsh-client-ui-slots');
+    assert.equal(exported, undefined, 'one public client module must be loaded');
+    exported = definition.factory(name => { throw new Error(`Unexpected slot-core dependency: ${name}`); });
+  } } });
+  assert.equal(typeof exported?.SlotCore, 'function', 'public client bundle must export the real SlotCore');
+  return exported!.SlotCore as typeof HostSlots.SlotCore;
+})();
 
 const summary = (extra: Partial<TaskSummary> = {}): TaskSummary => ({ id: 'ct-0000abcd', ownerSession: 'owner', coderName: 'Codex',
   status: 'running', statusLabel: '运行中', active: true, description: '修复任务显示', updatedAt: 10, ...extra });

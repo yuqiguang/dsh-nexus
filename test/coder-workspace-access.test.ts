@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { ToolExecution } from '@deepseek-ai/dsh-tools';
 import { WorkspaceAccess } from '../src/coders/workspace-access.js';
+import type { Agent } from '@deepseek-ai/dsh-agent';
 
 const call = (cwd: string, name = 'write', args: object = { file_path: 'new.txt' }, signal = new AbortController().signal) =>
   ({ name, arguments: args, signal, agent: { id: 'owner', session: { header: { cwd } } } }) as ToolExecution;
@@ -98,4 +99,22 @@ test('the dispatcher runtime lookup is not blocked by a running coder in the sam
   assert.equal(await access.withTool(lookup, async () => 'loaded'), 'loaded');
   await assert.rejects(access.withTool({ ...lookup, callId: 'call-1' } as ToolExecution, async () => assert.fail('model call ran')), /编码任务/);
   held();
+});
+
+test('a deployment holds one project across native calls, excludes same-session unrelated writes and keeps native child leases until settlement', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'nexus-deploy-lock-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const access = new WorkspaceAccess(); t.after(() => access.close());
+  const agent = call(root).agent! as Agent;
+  let release!: () => void, entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
+  const running = access.withProject(agent, root, new AbortController().signal, async () => {
+    await access.withTool(call(root, 'bash'), async () => { access.jobEvent(job('registered')); });
+    entered(); await new Promise<void>(resolve => { release = resolve; });
+    await access.withTool(call(root, 'pwsh'), async () => {});
+  });
+  await started;
+  await assert.rejects(access.withTool(call(root), async () => assert.fail('unrelated same-session write executed')), /准备或执行发布/);
+  assert.equal(await access.withTool(call(root, 'read'), async () => 'read'), 'read');
+  release(); await running;
+  await assert.rejects(access.withTool(call(root), async () => {}), /准备或执行发布/);
+  access.jobEvent(job('settled')); await access.withTool(call(root), async () => {});
 });

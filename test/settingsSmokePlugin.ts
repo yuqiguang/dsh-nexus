@@ -1,6 +1,7 @@
 /** Real DSH settings/credentials/HTTP boundaries, with local-only channel and model fixtures. */
 import assert from 'node:assert/strict';
 import type { Context } from '@deepseek-ai/cordis';
+import { smokeCookie } from './helpers.js';
 import { credentialKey } from '@deepseek-ai/dsh-credentials';
 import type {} from '@deepseek-ai/dsh-host-webserver';
 import { LlmAdapter, type GenerateOptions, type StreamChunk, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm';
@@ -80,9 +81,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
 
   async function run() {
     const origin = `http://127.0.0.1:${ctx.webServer.port}`;
-    const exchange = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual' });
-    assert.equal(exchange.status, 303);
-    const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await smokeCookie(ctx, origin);
     const html = await (await fetch(origin, { headers: { cookie } })).text();
     assert.ok(html.includes('dsh-nexus'), 'custom settings bundle must enter the official boot graph');
     const envelope = (method: string, payload = {}) => JSON.stringify({ type: 'client-request', rpcId: 'settings-smoke', method, payload });

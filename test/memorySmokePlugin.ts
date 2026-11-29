@@ -1,8 +1,9 @@
 /** Real DSH: the model stores memory through the tools, the next user message is preceded by an injected recall, a restart keeps the memory and still commits the session, and a deletion through the settings routes stops injection. */
 import assert from 'node:assert/strict';
 import type { Context } from '@deepseek-ai/cordis';
+import { smokeCookie } from './helpers.js';
 import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-host-webserver';
 import { access, mkdir, writeFile } from 'node:fs/promises';
@@ -105,8 +106,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     const checks: string[] = [];
     const channelScope = await projectScope(config.workspace, String(sessionId));
     const origin = `http://127.0.0.1:${ctx.webServer.port}`;
-    const exchange = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual' });
-    const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await smokeCookie(ctx, origin);
     const rpc = async (method: string, payload: object = {}) => {
       const response = await fetch(`${origin}/api/nexus-memory/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
         body: JSON.stringify({ type: 'client-request', rpcId: 'memory-smoke', method, payload: { scopeId: scopeId(channelScope), ...payload } }) });

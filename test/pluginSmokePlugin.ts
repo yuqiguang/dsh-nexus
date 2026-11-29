@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-modules';
 import type {} from '@deepseek-ai/dsh-client-connection';
 import type {} from '@deepseek-ai/dsh-tools';
 import type {} from '@deepseek-ai/dsh-plugin-manager';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { credentialKey } from '@deepseek-ai/dsh-credentials';
 import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
@@ -301,6 +301,12 @@ export function apply(ctx: Context, config: { phase: number; triggerFile: string
         assert.equal(stale.result.error?.code, 'configuration_changed');
         checks.push('packaged_version_selection_validated_without_install');
         checks.push('tarball_bundle_activates', 'host_module_identity', 'packaged_client_loads', 'packaged_settings_save_redacted', 'packaged_coder_settings_route');
+        if (packageName === 'dsh-nexus') {
+          assert.match(await readFile(`${config.packageDir}/examples/static-ssh/gitignore.template`, 'utf8'), /dist\//);
+          assert.match(await readFile(`${config.packageDir}/examples/static-ssh/scripts/setup.mjs`, 'utf8'), /flag: 'wx'/);
+          assert.ok(ctx.tools.get('nexus_deploy'));
+          checks.push('packaged_ssh_example_and_deployment_tool_available');
+        }
       } else {
         assert.equal(result.result.value.connections.find((item: { channel: string }) => item.channel === 'feishu').revision, 1);
         const coders = await (await coderRequest('list')).json();

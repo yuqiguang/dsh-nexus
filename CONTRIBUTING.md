@@ -28,9 +28,17 @@ Gemini 原生协议测试默认跳过；将 `NEXUS_GEMINI_CLI` 指向推荐版�
 ```bash
 npm run compat -- --version 0.2.2-rc.5 --smoke
 npm run compat -- --version 0.2.1-rc.2 --version 0.2.2-rc.5 --smoke
+# 先切换到满足预览宿主要求的 Node，再运行：
+npm run compat -- --version 0.2.3-alpha.3 --smoke
 ```
 
-命令在新的临时源码快照中安装同版本宿主包及其 Cordis、zod，依次执行类型检查、构建、完整测试、四个插件入口加载和可选的原生集成检查。保留原插件兼容范围，并保留非宿主依赖锁定结果；日志与覆盖报告的位置会输出到终端。省略 `--smoke` 时不运行原生集成；npm 和 pnpm 缓存均已准备时可加 `--offline`。运行 Node 版本必须满足目标宿主要求；0.2.2-rc.5 要求至少 24.9.0。GitHub 的 **DSH compatibility** 工作流可手动运行两个基线的同一流程，报告不包含真实账号、桌面或服务器验收。
+命令在新的临时源码快照中安装同版本宿主包及其 Cordis、zod、React 和 React DOM，依次执行类型检查、构建、完整测试、四个插件入口加载和可选的原生集成检查。保留原插件兼容范围，并保留非宿主依赖锁定结果；日志与覆盖报告的位置会输出到终端。省略 `--smoke` 时不运行原生集成；npm 和 pnpm 缓存均已准备时可加 `--offline`。运行 Node 版本必须满足目标宿主要求：0.2.2-rc.5 要求至少 24.9.0；0.2.3-alpha.3 要求 `^24.22.3 || >=26.13.1`，并使用 Cordis 4.2.0-alpha.2 与 React/React DOM 19.3.1 起的 19.x。默认开发依赖仍使用候选版及 React 18.3.1。GitHub 的 **DSH compatibility** 工作流可手动运行各版本的同一流程，报告不包含真实账号、桌面或生产服务器验收。
+
+SSH 部署集成调用本机 OpenSSH `ssh`、`scp`，连接隔离的回环 SSH 服务和 HTTP 示例应用，检查两次发布、应用回退、失败、取消、断线核对和恢复。测试机需要这些 OpenSSH 客户端；原生发布实际采用的上传协议以报告记录为准，生产服务器需另行验收。
+
+测试用 Node 应位于普通安装目录或专用缓存目录。Linux 宿主的 `workspace-write` 沙箱使用独立 `/tmp`，放在 `/tmp` 的 Node 运行时会被隐藏，不能用于原生工作树等检查。
+
+DSH 0.2.3 的提示词更新会保留历史系统消息并追加带来源的替换记录。核验实时设置时，按公开的 `source.sections`、`reset` 和片段状态读取当前生效内容；不能要求新设置出现在拼接历史的开头，也不能把历史中仍保留的旧设置判为当前设置。
 
 受限本地检查、独立验证和派发用例都依赖非特权用户命名空间。`npm test` 在缺少 `bubblewrap`、`iproute2`，或内核拒绝非特权用户命名空间时**跳过并说明缺少哪一项**（例如 `# bubblewrap (bwrap) is not installed`），不会静默通过；`npm run smoke` 会真实走这条路径，缺少依赖时直接失败。CI 自动安装 `bubblewrap`，并解除 Ubuntu 24.04 的 AppArmor 用户命名空间限制，再用一次裸 `unshare --user` 确认能力真的可用，因此真实隔离覆盖不会因本机缺少依赖而丢失。
 

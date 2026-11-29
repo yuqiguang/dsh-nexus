@@ -1,0 +1,15 @@
+{
+  "name": "静态站点",
+  "sshHost": "my-server",
+  "sshUser": "deploy",
+  "sshPort": 22,
+  "remoteRoot": "/srv/nexus-demo",
+  "artifacts": ["dist", "scripts/remote"],
+  "buildCommand": "node scripts/build.mjs",
+  "verifyCommands": ["node scripts/check-build.mjs"],
+  "deployCommand": "sh scripts/remote/deploy.sh",
+  "startCommand": "sh scripts/remote/start.sh",
+  "healthCommand": "NEXUS_HEALTH_URL='https://example.com/' sh scripts/remote/health.sh",
+  "rollbackCommand": "sh scripts/remote/deploy.sh",
+  "stageMinutes": 10
+}

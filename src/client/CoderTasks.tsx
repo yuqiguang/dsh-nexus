@@ -4,6 +4,7 @@ import type { TaskAction, TaskActionInput, TaskActionResult } from '../coders/co
 import type { TaskChangesView } from '../coders/task-changes.js';
 import { forgeChangesAddress } from '../coders/task-changes-address.js';
 import { retryText } from '../coders/retry-view.js';
+import { ProjectDeployments, type DeploymentApi } from './Deployments.js';
 import type { TranscriptEntry } from '../coders/transcript.js';
 
 /** The right-sidebar resource a coding task opens as. */
@@ -306,7 +307,7 @@ interface PanelProps { useTabInfo: () => { tab: { contentId: string; visible: bo
 
 /** The right-sidebar body for one coding task: its standing, then its process as the coder logged it. */
 export function coderTaskPanel(api: TaskApi = taskApi, openSession?: (id: string) => void, openTask?: (id: string) => void,
-  options: { actionApi?: TaskActionApi; receiptApi?: TaskReceiptApi; changesApi?: TaskChangesApi; openChanges?: (address: string, params?: { path: string }) => void } = {}) {
+  options: { actionApi?: TaskActionApi; receiptApi?: TaskReceiptApi; changesApi?: TaskChangesApi; deploymentApi?: DeploymentApi; openChanges?: (address: string, params?: { path: string }) => void } = {}) {
   return function CoderTaskPanel({ useTabInfo }: PanelProps) {
     const { tab } = useTabInfo();
     const id = taskIdOf(tab.contentId);
@@ -373,6 +374,7 @@ export function coderTaskPanel(api: TaskApi = taskApi, openSession?: (id: string
           {view.result.verifyOutput && <details><summary>验证汇总与原因</summary><pre>{view.result.verifyOutput}</pre></details>}
         </div>}
         <Changes key={`${view.id}:${view.changes?.fingerprint ?? ''}`} view={view} api={options.changesApi ?? taskChangesApi} open={options.openChanges} />
+        {view.ownerSession && <ProjectDeployments key={`deploy:${view.id}`} sourceTaskId={view.id} ownerSession={view.ownerSession} api={options.deploymentApi} />}
         {view.goal && <div className="nexus-coder-panel-result">
           <strong>目标与验收</strong>
           {view.brief && view.brief.revision !== view.goal.revision && <p>此任务属于旧目标版本 v{view.brief.revision}；以下显示当前版本 v{view.goal.revision} 的验收进度。</p>}

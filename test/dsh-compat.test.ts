@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { executeNativeTool } from '../src/dsh/tools.js';
 import { inspectSession } from '../src/dsh/history.js';
 import { scheduleCatalog } from '../src/dsh/schedule.js';
@@ -63,10 +63,11 @@ test('single-call and batch native tools preserve call identity, scope, errors a
   const agent = { session: { id: SessionId('chat-current') } };
   const scope = {};
   const exec = { agent, signal: new AbortController().signal, callId, rootCallId: callId, token: {}, toolSet: scope } as unknown as ToolRunContext;
-  for (const modern of [false, true]) {
+  for (const api of ['single', 'executor', 'root'] as const) {
+    const modern = api !== 'single';
     const expected = { isError: false, value: { python: '/python' }, content: [] };
     const contexts: never[] = [];
-    const ctx = { tools: { ...(modern ? { setExecutor() {} } : {}),
+    const ctx = { tools: { ...(api === 'executor' ? { setExecutor() {} } : api === 'root' ? { setRoot() {} } : {}),
       async execute(input: Record<string, unknown>) {
         assert.equal(input.agent, agent); assert.equal(input.signal, exec.signal);
         if (modern) {

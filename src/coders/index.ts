@@ -380,6 +380,9 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
   };
   const taskControls = new TaskControls(ctx, store, { signal: shutdown.signal, channelWork: config.channelWork,
     brief: currentBriefOf, scope: scopeFor, steer: task => !!liveOf.get(task.id)?.steer });
+  ctx.provide?.('nexusCoderTasks', { list: () => store.list(), get: (id: string) => store.get(id), scope: scopeFor,
+    brief: currentBriefOf, controls: (task: TaskRecord, goal: NativeGoalState) => taskControls.view(task, goal),
+    action: taskControls.handle.bind(taskControls), withProject: workspaceAccess.withProject.bind(workspaceAccess) });
   const nativeActivity = (task: TaskRecord) => {
     try { if (isActive(task) && task.jobId && typeof ctx.jobs.get === 'function') return ctx.jobs.get(task.jobId as Parameters<typeof ctx.jobs.get>[0], task.ownerSession as SessionId).progress ?? currentActivity(task); }
     catch { /* The saved status remains readable when the native job is no longer available. */ }

@@ -19,7 +19,7 @@ export async function packBuild(root, output, npmCli = process.env.npm_execpath)
     const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
     // A local service uses the same distributable file set as a public installation.
     manifest.files = ['dist/src', 'dist/client.js', 'dist/build-info.json', 'cordis.patch.yml', 'locale',
-      'README.md', 'ROADMAP.md', 'validation', 'docs/CODER_VERIFICATION.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', 'RENAME.md', 'CONTRIBUTING.md', 'PUBLISHING.md'];
+      'README.md', 'ROADMAP.md', 'validation', 'docs/CODER_VERIFICATION.md', 'examples/static-ssh', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', 'RENAME.md', 'CONTRIBUTING.md', 'PUBLISHING.md'];
     for (const name of manifest.files.filter(name => !name.startsWith('dist/'))) {
       await cp(join(root, name), join(content, name), { recursive: true });
     }

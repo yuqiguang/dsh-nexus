@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import type { Context } from '@deepseek-ai/cordis';
 import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-host-webserver';
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
@@ -18,7 +18,7 @@ import { sessionIdFor, type ChannelTransport, type InboundMessage } from '../src
 import { installBridge } from '../src/dsh/bridge.js';
 import { installAssistantPrompt } from '../src/assistant/prompt.js';
 import { installAssistant } from '../src/plugin.js';
-import { HEALTH_PATH, installHealth } from '../src/service/health.js';
+import { HEALTH_PATH, NOTICE_PATH, installHealth } from '../src/service/health.js';
 import { RESTART_REASON_FILE, RUN_FILE, startLifecycle } from '../src/service/lifecycle.js';
 import { until } from './helpers.js';
 
@@ -76,6 +76,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
   const assistant = await installAssistant(ctx, registry, { report: message => failures.push(`assistant: ${message}`) });
   const startedAt = Date.now();
   installHealth(ctx, { startedAt, heldPushes: () => assistant.heldPushes(), coders: () => [],
+    async notify() { assert.fail('an invalid notice must not dispatch a notification'); },
     async channels() { return [{ channel: 'wechat', enabled: true, phase: 'connected' }]; } });
   const home = dshHomePath();
   // Read before startLifecycle rewrites it: what the previous run left behind.
@@ -112,6 +113,9 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       assert.ok(snapshot.uptimeMs >= 0);
       assert.deepEqual([snapshot.channels[0]?.phase, snapshot.coders.active, snapshot.heldPushes], ['connected', [], 0]);
       assert.equal((await fetch(`${origin}${HEALTH_PATH}`, { method: 'POST' })).status, 405);
+      const notice = await fetch(`${origin}${NOTICE_PATH}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      assert.equal(notice.status, 400, 'local notice requests must reach validation without a browser cookie');
+      assert.deepEqual(await notice.json(), { error: 'text and id are required' });
       // One delivered turn marks the ledger; the next reply fails to send and stays unmarked.
       await bridge.receive(inbound('m1', '你好'));
       const agent = ctx.agents.get(sessionId)!;
@@ -133,7 +137,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       await writeFile(join(home, RESTART_REASON_FILE), JSON.stringify({ at: Date.now(), reason: 'smoke 模拟的健康检查重启' }));
       assert.deepEqual(failures, []);
       await writeFile(config.reportFile, JSON.stringify({ passed: true, phase: config.phase, sessionId, modelCalls: model.calls,
-        checks: ['health_route_loopback_snapshot', 'health_route_rejects_other_methods', 'first_start_is_silent', 'failed_delivery_leaves_turn_unmarked', 'question_pending_at_crash'] }, null, 2));
+        checks: ['health_route_loopback_snapshot', 'health_route_rejects_other_methods', 'health_notice_validates_without_browser_login', 'first_start_is_silent', 'failed_delivery_leaves_turn_unmarked', 'question_pending_at_crash'] }, null, 2));
       // Not SIGTERM: no disposer runs, the run record stays without a clean stop, and the log ends inside the turn.
       process.kill(process.pid, 'SIGKILL');
       return;

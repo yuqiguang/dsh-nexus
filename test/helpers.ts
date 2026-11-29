@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Records } from '../src/channels/records.js';
 import type { Context } from '@deepseek-ai/cordis';
-import type { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import type { ToolCallId } from '@deepseek-ai/dsh-llm';
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import { executeNativeTool, type NativeToolContext } from '../src/dsh/tools.js';
@@ -12,6 +12,26 @@ import { scheduleCatalog } from '../src/dsh/schedule.js';
 /** Exercise the public tool pipeline on either supported host interface. */
 export function smokeTool(ctx: Context, input: NativeToolContext & { name: string; arguments: Record<string, unknown>; callId: ToolCallId }) {
   return executeNativeTool(ctx, input.name, input.arguments, input, input.callId);
+}
+
+/** Exchange the host's public browser entry for a cookie, including the 0.2.3 token provider. */
+export async function smokeCookie(ctx: Context, origin: string): Promise<string> {
+  const connection = ctx.connection as unknown as { authenticatedUrl?: (baseUrl: string) => string };
+  let url: string | undefined;
+  if (typeof connection.authenticatedUrl === 'function') url = connection.authenticatedUrl(origin);
+  else {
+    const entries: { label: string; url: string }[] = [];
+    (ctx as unknown as { emit(event: 'webserver/entry-url', baseUrl: string, entries: { label: string; url: string }[]): void })
+      .emit('webserver/entry-url', origin, entries);
+    url = entries.find(entry => entry.label === 'dsh web')?.url;
+  }
+  assert.ok(url, 'host did not contribute its authenticated browser entry');
+  assert.equal(new URL(url).origin, new URL(origin).origin, 'fixture login must stay on its local host');
+  const exchange = await fetch(url, { redirect: 'manual' });
+  assert.equal(exchange.status, 303, 'host token exchange must succeed');
+  const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+  assert.ok(cookie, 'host token exchange must issue a cookie');
+  return cookie;
 }
 
 /** Normalize fixed-session Host reminders and frozen Session reminder fixtures. */

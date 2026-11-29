@@ -16,6 +16,7 @@ import { ChannelManager, type ChannelDependencies } from './channels/manager.js'
 import { BridgeRegistry } from './channels/notify.js';
 import { ConnectionStore } from './channels/store.js';
 import { installCoders } from './coders/index.js';
+import { installDeployments } from './deploy/index.js';
 import { Connectors, type ConnectorsDeps } from './connectors/index.js';
 import { FileLedger, installFileFind } from './files/index.js';
 import { SessionRoster } from './sessions/index.js';
@@ -167,8 +168,10 @@ export async function apply(ctx: Context, config: { workspaceRoot?: string; conf
   ctx.on('tools/pre-execute', (exec, next) => channelWork.withCall(exec, next), { prepend: true });
   ctx.on('tools/execute', (exec, next) => channelWork.withCall(exec, next), { prepend: true });
   let coderTasks: (() => readonly TaskRecord[]) | undefined;
+  let deploymentOwners: (() => readonly string[]) | undefined;
   const channels = await installChannels(ctx, workspace, legacy, undefined, registry, { ledger, timeZone, files, sessions, channelWork, replySettings,
-    busy: async sessionIds => (coderTasks?.() ?? []).some(task => isActive(task) && sessionIds.includes(task.ownerSession)),
+    busy: async sessionIds => (coderTasks?.() ?? []).some(task => isActive(task) && sessionIds.includes(task.ownerSession))
+      || (deploymentOwners?.() ?? []).some(owner => sessionIds.includes(owner)),
     memory: { remember: (text, sessionId) => ctx.get('nexusMemoryRuntime')?.summarize(text, sessionId) ?? Promise.resolve(undefined) },
     transcribe: (wav, signal) => assistant ? assistant.transcribe(wav, signal) : Promise.reject(new ChannelError('speech_not_configured')) });
   installUntrustedResults(ctx);
@@ -192,6 +195,9 @@ export async function apply(ctx: Context, config: { workspaceRoot?: string; conf
   const coders = await installCoders(ctx, { web: webForOwner, roots: profileRoots, restrictRoots: !!config.coderRoots?.length, notifier: registry, manager, channelWork,
     registerRpc: (family, methods, handle) => registerRpc(ctx, family, methods, handle) });
   coderTasks = () => coders.list();
+  const deployments = await installDeployments(ctx, { source: ctx.nexusCoderTasks, channelWork,
+    registerRpc: (family, methods, handle) => registerRpc(ctx, family, methods, handle) });
+  deploymentOwners = () => deployments.active().map(release => release.ownerSession);
   const connectors = await installConnectors(ctx, registry, { notifier: assistant.notifier(), timeZone });
   ctx.provide('nexusConnectors', connectors);
   assistant.attachAgenda((now, days) => connectors.agendaFor(now, days));
@@ -210,12 +216,12 @@ export async function apply(ctx: Context, config: { workspaceRoot?: string; conf
   const desktopRecovery = process.env.NEXUS_IMPORT_HOME === dshHomePath() ? undefined : await desktopRestore(dshHomePath(), dshVersion);
   const dataIdle = () => {
     const agents = ctx.agents.list();
-    return runningTurns() === 0 && coders.active().length === 0
+    return runningTurns() === 0 && coders.active().length === 0 && deployments.active().length === 0
       && !agents.some(agent => agent.status === 'running' || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)
       && ![undefined, ...agents.map(agent => agent.id)].some(id => ctx.jobs.list(id).some(job => job.status === 'running' || job.status === 'stopping'));
   };
   const updateWaitReason = async (quiet: boolean): Promise<string | undefined> => {
-    if (!dataIdle()) return '仍有会话、编码任务或后台任务未结束（可能正在等待审批），等待结束后更新。';
+    if (!dataIdle()) return '仍有会话、编码任务、部署任务或后台任务未结束（可能正在等待审批），等待结束后更新。';
     if (manager.busyWithInstallation()) return '编码工具正在安装，等待安装结束后更新。';
     if (assistant?.heldPushes()) return `还有 ${assistant.heldPushes()} 条通知暂缓发送，请在助理设置中处理后更新。`;
     for (const file of ['import-pending.json', 'update.lock']) {

@@ -1,8 +1,9 @@
 /** Native reminders reach the channel: the model creates one, it fires into the idle session, the reply is pushed; a quiet monitoring reply is not; after a restart the resumed session still fires. */
 import assert from 'node:assert/strict';
 import type { Context } from '@deepseek-ai/cordis';
+import { smokeCookie } from './helpers.js';
 import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { access, writeFile } from 'node:fs/promises';
 import { installBridge } from '../src/dsh/bridge.js';
@@ -11,6 +12,7 @@ import { installAssistant } from '../src/plugin.js';
 import { localMinutes } from '../src/assistant/clock.js';
 import { installAutomation } from '../src/dsh/automation.js';
 import { installAssistantPrompt } from '../src/assistant/prompt.js';
+import { PERSONA_PREFIX_SECTION } from '../src/assistant/persona.js';
 import { sessionIdFor, type ChannelTransport, type InboundMessage } from '../src/channels/protocol.js';
 import { ROTATION_NOTICES, SessionRoster } from '../src/sessions/index.js';
 import { until, smokeTool, smokeSchedules, smokeScheduleArgs, smokeInactiveStatus, smokeDailySchedule, smokeReminderPrompts } from './helpers.js';
@@ -27,6 +29,7 @@ class FixtureModel extends LlmAdapter {
   reminders: string[] = [];
   /** The system message of the latest call, so the smoke can check the persona the model actually saw. */
   systemText = '';
+  personaText = '';
   constructor(private readonly phase: number) { super(); }
   async resolveModel(provider: string, id: string): Promise<LlmResolvedModelInfo> {
     return { provider, id, name: 'Local reminder fixture', context: { contextWindow: 128000 }, defaultMaxTokens: 2048 };
@@ -51,6 +54,24 @@ class FixtureModel extends LlmAdapter {
     const prompt = [options.system ?? '', ...options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))].join('\n');
     assert.ok(prompt.includes('schedule_create'), 'system prompt must describe reminders');
     this.systemText = options.messages.filter(message => message.role === 'system').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n');
+    // 0.2.3 keeps earlier system messages and attributes each replacement to its source.
+    // Read the last active persona contribution; a retained earlier persona is not effective.
+    this.personaText = '';
+    for (const message of options.messages.filter(message => message.role === 'system')) {
+      const source = message.source as { reset?: boolean; sections?: readonly { name: string; state: string; contentIndex?: number }[] };
+      if (!source.sections) {
+        this.personaText = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+        continue;
+      }
+      if (source.reset) this.personaText = '';
+      for (const section of source.sections) {
+        if (section.name !== PERSONA_PREFIX_SECTION) continue;
+        if (section.state === 'retired') { this.personaText = ''; continue; }
+        const block = section.contentIndex === undefined ? undefined : message.content[section.contentIndex];
+        assert.ok(block?.type === 'text', 'active persona source must reference a text block');
+        this.personaText = block.text;
+      }
+    }
     this.calls++;
     // A reminder counts only when it arrived after the user's latest message; older ones are history.
     const lastUser = options.messages.findLastIndex(message => message.source?.kind === 'user');
@@ -126,8 +147,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
   async function run() {
     // Assistant routes share the authenticated /api carrier; the hook is its own public route on the web server.
     const origin = `http://127.0.0.1:${ctx.webServer.port}`;
-    const exchange = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual' });
-    const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await smokeCookie(ctx, origin);
     const rpc = async (method: string, payload: object = {}, errorCode?: string) => {
       const response = await fetch(`${origin}/api/nexus-assistant/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
         body: JSON.stringify({ type: 'client-request', rpcId: 'assistant-smoke', method, payload }) });
@@ -175,8 +195,9 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       await bridge.receive(inbound('p1', '随便说点什么'));
       await agent.whenIdle();
       await bridge.drain();
-      assert.match(model.systemText, /^你是 小秘，用户的私人助理.*称呼用户“老于”/);
-      assert.match(model.systemText, /干练直接/);
+      assert.match(model.personaText, /^你是 小秘，用户的私人助理.*称呼用户“老于”/);
+      assert.match(model.personaText, /干练直接/);
+      assert.doesNotMatch(model.personaText, /你是 Nexus，用户的私人助理/);
       // Briefing: composed by Nexus from the session fold, pushed to the chat with no model call.
       const callsBefore = model.calls;
       view = await rpc('save', { revision: 1, config: { briefingTime: '08:00' } });
@@ -194,7 +215,12 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       assert.equal(hookUrl, `${origin}/nexus-hooks/inbound`);
       assert.equal((await rpc('list')).hookToken, undefined, 'the token is never shown again');
       const post = (body: unknown, auth = `Bearer ${token}`) => fetch(hookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: auth }, body: JSON.stringify(body) });
-      assert.equal((await post({ text: 'x' }, 'Bearer wrong')).status, 401);
+      const rejectedToken = await post({ text: 'x' }, 'Bearer wrong');
+      assert.equal(rejectedToken.status, 401);
+      assert.deepEqual(await rejectedToken.json(), { error: 'invalid token' }, 'the hook must enforce its own token');
+      const browserOnly = await fetch(hookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ text: 'x' }) });
+      assert.equal(browserOnly.status, 401, 'browser login cannot replace the hook token');
+      assert.deepEqual(await browserOnly.json(), { error: 'invalid token' });
       assert.equal((await post({ text: '' })).status, 400);
       const accepted = await post({ text: '房东：下周二修水管', source: 'mail' });
       assert.equal(accepted.status, 202);
@@ -222,7 +248,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       await writeFile(config.reportFile, JSON.stringify({ passed: true, phase: config.phase, sessionId, modelCalls: model.calls, elapsedMs: Date.now() - startedAt,
         checks: ['schedule_create_in_channel_session', 'persona_replaces_harness_identity', 'persona_change_applies_to_next_model_call', 'status_lists_active_reminders', 'due_reminder_pushed_without_user_message', 'fired_reminder_leaves_status',
           'monitoring_reminder_created', 'assistant_settings_requires_login', 'briefing_pushed_without_model', 'hook_token_minted_once', 'hook_rejects_bad_token',
-          'hook_event_reply_pushed', 'quiet_hours_hold_pushes_not_replies', 'held_pushes_flushed_merged', 'hook_disabled_returns_404'] }, null, 2));
+          'hook_browser_login_cannot_replace_own_token', 'hook_event_reply_pushed', 'quiet_hours_hold_pushes_not_replies', 'held_pushes_flushed_merged', 'hook_disabled_returns_404'] }, null, 2));
       return;
     }
     // Phase 14: the session was resumed by the bridge at startup, so a reminder created earlier still fires; a 静默 reply from the monitor is suppressed.

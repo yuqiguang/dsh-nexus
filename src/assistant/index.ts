@@ -64,7 +64,10 @@ export class Assistant {
     if (!this.gate.quiet()) void this.gate.flush().catch(error => report(`startup flush failed: ${(error as Error)?.message ?? error}`));
     // Web and current Desktop provide an HTTP listener; shared-Fetch-only hosts can omit it.
     ctx.inject(['webServer'], hostCtx => {
-      hostCtx.effect(() => hostCtx.webServer.register({ kind: 'exact', path: HOOK_PATH, handler: (request, response) => this.handleHook(request, response) }));
+      // The hook checks its own bearer token. 0.2.3 defaults routes to browser-login admission;
+      // older hosts ignore this added policy field. Keep the host's source checks in either case.
+      hostCtx.effect(() => hostCtx.webServer.register({ kind: 'exact', path: HOOK_PATH, ...{ auth: 'anonymous' as const },
+        handler: (request, response) => this.handleHook(request, response) }));
     });
   }
 

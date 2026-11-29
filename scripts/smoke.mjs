@@ -60,6 +60,7 @@ async function availableMemory() {
 }
 
 const codersOnly = process.argv.includes('--coders-only');
+const deploymentsOnly = process.argv.includes('--deployments-only');
 const wechatOnly = process.argv.includes('--wechat-only');
 const remindersOnly = process.argv.includes('--reminders-only');
 const mediaOnly = process.argv.includes('--media-only');
@@ -70,8 +71,8 @@ if (process.argv.includes('--documents-only')) throw new Error('Document compati
 const nativeOnly = process.argv.includes('--native-only');
 const rebindOnly = process.argv.includes('--rebind-only');
 const dataOnly = process.argv.includes('--data-only');
-for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : codersOnly ? [12] : wechatOnly ? [5, 6] : remindersOnly ? [13, 14] : mediaOnly ? [15, 16] : memoryOnly ? [17, 18] : serviceOnly ? [19, 20] : mailOnly ? [21] : nativeOnly ? [1, 2] : rebindOnly ? [23, 24] : dataOnly ? [25, 26]
-  : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26]) {
+for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : codersOnly ? [12] : deploymentsOnly ? [27] : wechatOnly ? [5, 6] : remindersOnly ? [13, 14] : mediaOnly ? [15, 16] : memoryOnly ? [17, 18] : serviceOnly ? [19, 20] : mailOnly ? [21] : nativeOnly ? [1, 2] : rebindOnly ? [23, 24] : dataOnly ? [25, 26]
+  : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27]) {
   if (await availableMemory() < 800) throw new Error('Not enough available RAM to start the smoke check (800 MiB required).');
   // What scripts/start.mjs does before DSH starts, and before this runner writes the phase's profile patch: swap in the import phase 25 staged.
   if (phase === 26) {
@@ -164,7 +165,7 @@ for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : co
     ...(installedPlugin ? [] : [{ insert: assistantPlugins }]),
     { insert: [{ id: 'nexus-native-smoke',
       name: pathToFileURL(installedPlugin ? join(packageFixture, 'pluginSmokePlugin.js') : join(projectRoot,
-        phase >= 25 ? 'dist/test/dataSmokePlugin.js' : phase >= 23 ? 'dist/test/rebindSmokePlugin.js' : phase === 21 ? 'dist/test/mailSmokePlugin.js' : phase >= 19 ? 'dist/test/serviceSmokePlugin.js' : phase >= 17 ? 'dist/test/memorySmokePlugin.js' : phase >= 15 ? 'dist/test/mediaSmokePlugin.js' : phase >= 13 ? 'dist/test/reminderSmokePlugin.js' : phase === 12 ? 'dist/test/coderSmokePlugin.js' : phase === 11 ? 'dist/test/questionSmokePlugin.js' : phase < 3 ? 'dist/test/nativeSmokePlugin.js'
+        phase === 27 ? 'dist/test/deploySmokePlugin.js' : phase >= 25 ? 'dist/test/dataSmokePlugin.js' : phase >= 23 ? 'dist/test/rebindSmokePlugin.js' : phase === 21 ? 'dist/test/mailSmokePlugin.js' : phase >= 19 ? 'dist/test/serviceSmokePlugin.js' : phase >= 17 ? 'dist/test/memorySmokePlugin.js' : phase >= 15 ? 'dist/test/mediaSmokePlugin.js' : phase >= 13 ? 'dist/test/reminderSmokePlugin.js' : phase === 12 ? 'dist/test/coderSmokePlugin.js' : phase === 11 ? 'dist/test/questionSmokePlugin.js' : phase < 3 ? 'dist/test/nativeSmokePlugin.js'
           : phase < 5 ? 'dist/test/settingsSmokePlugin.js' : 'dist/test/wechatSmokePlugin.js')).href,
       config: { phase, workspace, triggerFile, reportFile, packageName, initialComponentsEnabled: !renameOnly && !sourcePackageOnly,
         renamed: renameOnly && phase === 8, packageDir: join(activeProfile, 'node_modules', packageName) } }] },
@@ -210,7 +211,7 @@ for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : co
     } finally { monitoring = false; }
   }, 1000);
   try {
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + (phase === 27 ? 180_000 : 60_000);
     while (!ready) {
       if (guardFailure) throw new Error(guardFailure);
       if (exited || Date.now() > deadline) throw new Error(`DSH did not start. ${diagnostics}`);
@@ -244,11 +245,11 @@ for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : co
     if (phase === 20) console.log('Native DSH phase 20: clean stop recorded on SIGTERM.');
   }
 }
-if (!pluginOnly && !interactionOnly && !codersOnly && !wechatOnly && !remindersOnly && !mediaOnly && !memoryOnly && !serviceOnly && !mailOnly && !rebindOnly && !dataOnly) {
+if (!pluginOnly && !interactionOnly && !codersOnly && !deploymentsOnly && !wechatOnly && !remindersOnly && !mediaOnly && !memoryOnly && !serviceOnly && !mailOnly && !rebindOnly && !dataOnly) {
   assert.equal(summaries[0].sessionId, summaries[1].sessionId);
   assert.equal(summaries[1].completedTurns, 2);
 }
-if (!pluginOnly && !interactionOnly && !codersOnly && !wechatOnly && !remindersOnly && !mediaOnly && !memoryOnly && !serviceOnly && !mailOnly && !nativeOnly && !rebindOnly && !dataOnly) {
+if (!pluginOnly && !interactionOnly && !codersOnly && !deploymentsOnly && !wechatOnly && !remindersOnly && !mediaOnly && !memoryOnly && !serviceOnly && !mailOnly && !nativeOnly && !rebindOnly && !dataOnly) {
   assert.equal(summaries[4].sessionId, summaries[5].sessionId);
   assert.equal(summaries[5].recoveryModelCalls, 0);
 }
@@ -260,5 +261,5 @@ const summary = { passed: true, dshVersion: manifest.version, model: 'local scri
   channels: 'local channel fixtures and fault-injected loopback WeChat HTTP', checks: summaries.flatMap(item => item.checks),
   peakRssMiB: Math.round(peakRssMiB), minimumAvailableMiB: Math.round(minimumAvailableMiB),
   phases: summaries, evidence: runRoot };
-await writeFile(join(root, pluginOnly ? 'latest-plugin.json' : interactionOnly ? 'latest-interaction.json' : codersOnly ? 'latest-coders.json' : wechatOnly ? 'latest-wechat.json' : remindersOnly ? 'latest-reminders.json' : mediaOnly ? 'latest-media.json' : memoryOnly ? 'latest-memory.json' : serviceOnly ? 'latest-service.json' : mailOnly ? 'latest-mail.json' : nativeOnly ? 'latest-native.json' : rebindOnly ? 'latest-rebind.json' : dataOnly ? 'latest-data.json' : 'latest.json'), JSON.stringify(summary, null, 2) + '\n');
+await writeFile(join(root, pluginOnly ? 'latest-plugin.json' : interactionOnly ? 'latest-interaction.json' : codersOnly ? 'latest-coders.json' : deploymentsOnly ? 'latest-deployments.json' : wechatOnly ? 'latest-wechat.json' : remindersOnly ? 'latest-reminders.json' : mediaOnly ? 'latest-media.json' : memoryOnly ? 'latest-memory.json' : serviceOnly ? 'latest-service.json' : mailOnly ? 'latest-mail.json' : nativeOnly ? 'latest-native.json' : rebindOnly ? 'latest-rebind.json' : dataOnly ? 'latest-data.json' : 'latest.json'), JSON.stringify(summary, null, 2) + '\n');
 console.log(`${pluginOnly ? 'Installed plugin lifecycle' : 'Native session restart'} verified. Peak DSH RSS: ${summary.peakRssMiB} MiB.`);

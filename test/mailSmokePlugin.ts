@@ -7,8 +7,9 @@
  */
 import assert from 'node:assert/strict';
 import type { Context } from '@deepseek-ai/cordis';
+import { smokeCookie } from './helpers.js';
 import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-host-webserver';
@@ -154,8 +155,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
   async function run() {
     await until(() => connectors.view().modules?.mail === true && connectors.view().modules?.agenda === true, 'native components did not activate');
     const origin = `http://127.0.0.1:${ctx.webServer.port}`;
-    const exchange = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual' });
-    const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await smokeCookie(ctx, origin);
     const rpc = async (method: string, payload: object = {}) => {
       const response = await fetch(`${origin}/api/nexus-connectors/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
         body: JSON.stringify({ type: 'client-request', rpcId: 'mail-smoke', method, payload }) });

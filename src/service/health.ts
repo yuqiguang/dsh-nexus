@@ -112,7 +112,10 @@ export async function handleHealth(sources: HealthSources, request: IncomingMess
 /** Register the health route where an HTTP listener exists; the desktop carrier has none. */
 export function installHealth(ctx: Context, sources: HealthSources): void {
   ctx.inject(['webServer'], hostCtx => {
-    hostCtx.effect(() => hostCtx.webServer.register({ kind: 'exact', path: HEALTH_PATH, handler: (request, response) => handleHealth(sources, request, response) }));
-    hostCtx.effect(() => hostCtx.webServer.register({ kind: 'exact', path: NOTICE_PATH, handler: (request, response) => handleNotice(sources, request, response) }));
+    // These handlers enforce loopback themselves; local service scripts have no browser cookie.
+    hostCtx.effect(() => hostCtx.webServer.register({ kind: 'exact', path: HEALTH_PATH, ...{ auth: 'anonymous' as const },
+      handler: (request, response) => handleHealth(sources, request, response) }));
+    hostCtx.effect(() => hostCtx.webServer.register({ kind: 'exact', path: NOTICE_PATH, ...{ auth: 'anonymous' as const },
+      handler: (request, response) => handleNotice(sources, request, response) }));
   });
 }

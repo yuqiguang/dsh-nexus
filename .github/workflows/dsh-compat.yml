@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: [0.2.1-rc.2, 0.2.2-rc.5]
+        dsh: [0.2.1-rc.2, 0.2.2-rc.5, 0.2.3-alpha.3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:

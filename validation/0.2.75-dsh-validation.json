@@ -1,0 +1,523 @@
+{
+  "version": "0.2.75",
+  "milestone": "M2",
+  "status": "passed",
+  "sourceCommitBeforeChanges": "860f4ed920f3cba9d7ec466fb955ead6ee0d5dfb",
+  "sourceDirtyWhenTested": true,
+  "sourceSha256": "2a2645522d6889afed89a20d43735d41b0b86ab37f08252cd727adf9d440194b",
+  "sourceFileCount": 373,
+  "sourceHashScope": "sorted git-listed src/, test/, scripts/, locale/, examples/static-ssh/, package.json, package-lock.json, tsconfig.json, cordis.patch.yml; exclude *.md; path+NUL+bytes+NUL",
+  "checkedAt": "2026-11-29T02:07:03.589622+00:00",
+  "platform": "linux",
+  "primaryHost": "0.2.2-rc.5",
+  "frozenCompatibilitySnapshot": {
+    "path": "/tmp/nexus-dsh-compat-wsd3hg/source",
+    "sha256": "cf68a657760f887b65e292bb042650c946e6139cb4428ef6acbf59df8d86ff35",
+    "createdAt": "2026-11-29T01:39:17.164Z",
+    "scope": "compatibility runner snapshot including Markdown and prior validation files; final documentation and this report are updated afterward",
+    "codeSha256MatchesRoot": false,
+    "codeSha256": "a0ba71bd842b27b6790a608e4725f0eaf5f3e9bb6379f80307c82f24d98dea57",
+    "finalChange": "test/serviceSmokePlugin.ts adds the fixture notifier; final checks, build, regressions, entries and native smoke are rerun afterward"
+  },
+  "hosts": [
+    {
+      "version": "0.2.2-rc.5",
+      "node": "v24.11.1",
+      "libraries": {
+        "@deepseek-ai/cordis": "4.1.0",
+        "react": "18.3.1",
+        "react-dom": "18.3.1",
+        "zod": "4.6.6"
+      },
+      "check": "passed",
+      "build": "passed",
+      "tests": {
+        "tests": 954,
+        "pass": 954,
+        "fail": 0,
+        "skipped": 0
+      },
+      "smoke": {
+        "passed": true,
+        "phases": 26,
+        "checks": 333,
+        "peakRssMiB": 552,
+        "minimumAvailableMiB": 1980,
+        "report": "/home/yqg/project/dsh-nexus/.nexus/smoke/latest.json",
+        "reportSha256": "b84f98834788ad2c5bb19ea14708eab64aa62150318b6b4d3c4cb3deaa4e486e",
+        "evidence": "/home/yqg/project/dsh-nexus/.nexus/smoke/run-SkiPzb",
+        "stages": [
+          {
+            "phase": 1,
+            "passed": true,
+            "checks": 14
+          },
+          {
+            "phase": 2,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 3,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 4,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 5,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 6,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 7,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 8,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 9,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 10,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 11,
+            "passed": true,
+            "checks": 12
+          },
+          {
+            "phase": 12,
+            "passed": true,
+            "checks": 44
+          },
+          {
+            "phase": 13,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 14,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 15,
+            "passed": true,
+            "checks": 7
+          },
+          {
+            "phase": 16,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 17,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 18,
+            "passed": true,
+            "checks": 13
+          },
+          {
+            "phase": 19,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 20,
+            "passed": true,
+            "checks": 8
+          },
+          {
+            "phase": 21,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 23,
+            "passed": true,
+            "checks": 2
+          },
+          {
+            "phase": 24,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 25,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 26,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 27,
+            "passed": true,
+            "checks": 21
+          }
+        ],
+        "deployment": {
+          "checks": 21,
+          "checkNames": [
+            "native_source_task_independent_verification_and_revision",
+            "prepare_builds_and_probes_without_remote_upload",
+            "phone_prepare_binds_release_origin",
+            "same_turn_job_output_wait_has_no_idle_deadlock",
+            "later_desktop_chat_stays_local_without_changing_release_origin",
+            "task_page_publish_uses_original_owner_and_once_only_job",
+            "native_approval_is_turn_enclosed_and_preserves_channel_origin",
+            "actual_ssh_upload_checksum_activation_and_http_health_v1",
+            "second_release_pins_actual_previous_version",
+            "model_publish_requires_original_native_question",
+            "rollback_restores_previous_application_and_rechecks_http",
+            "cancel_drains_exact_native_build_process_without_remote_mutation",
+            "nonzero_deploy_cannot_be_hidden_by_success_text",
+            "failed_release_preserves_previous_site",
+            "reconcile_then_abandon_only_releases_owned_lock",
+            "historical_health_marker_cannot_hide_current_unhealthy_application",
+            "ssh_result_loss_is_unconfirmed_even_after_remote_health_passes",
+            "reconciliation_verifies_release_identity_and_remote_step_markers",
+            "resume_only_unlocks_without_repeating_deploy_start_or_health",
+            "online_version_is_checked_again_after_recovery",
+            "native_storage_persists_release_origin_receipt_and_current_version"
+          ],
+          "fixture": {
+            "ssh": "loopback ssh2 fixture with real OpenSSH clients",
+            "transferProtocols": [
+              "scp"
+            ],
+            "http": "local HTTP fixture representing an existing static site",
+            "releases": 2,
+            "rollback": true,
+            "cancelledBuild": true,
+            "nonzeroExit": 7,
+            "lostResult": 255,
+            "resumedWithoutReplay": true,
+            "productionServer": false
+          }
+        },
+        "additionalCompatibilityChecks": [
+          "hook_browser_login_cannot_replace_own_token",
+          "health_notice_validates_without_browser_login"
+        ]
+      },
+      "logs": {
+        "check": "/tmp/nexus-m2-finalized-primary-check.log",
+        "build": "/tmp/nexus-m2-finalized-primary-build.log",
+        "tests": "/tmp/nexus-m2-finalized-primary-tests.log",
+        "native": "/tmp/nexus-m2-finalized-primary-native.log",
+        "entries": "/tmp/nexus-m2-finalized-primary-entries.log"
+      },
+      "entries": "passed",
+      "sourceCodeSha256": "2a2645522d6889afed89a20d43735d41b0b86ab37f08252cd727adf9d440194b",
+      "sourceFilesMatchFinalSnapshot": true,
+      "logSha256": {
+        "check": "bfb077ff2bf5c6001869a391c407704f3ebf8a9e3b194785585328f427136491",
+        "build": "a58d07f1d06ef4047d42c7c855be907f9c03243d3c82efd5b06b342cfe19fa02",
+        "tests": "716a983178b01b4bf97d6e69053dd635808d541e5904e476d0616a2e313c389e",
+        "native": "e257159a89c43981343a67a2565548c94241d77ab56e32ffef11b3f644c5e7ac",
+        "entries": "bf904ae9d686703095c7a07441e73a9eec7a61617fbb8024d8228af751a30d3d"
+      }
+    },
+    {
+      "version": "0.2.3-alpha.3",
+      "node": "v24.22.3",
+      "libraries": {
+        "@deepseek-ai/cordis": "4.2.0-alpha.2",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "zod": "4.6.6"
+      },
+      "check": "passed",
+      "build": "passed",
+      "tests": {
+        "tests": 954,
+        "pass": 954,
+        "fail": 0,
+        "skipped": 0
+      },
+      "smoke": {
+        "passed": true,
+        "phases": 26,
+        "checks": 333,
+        "peakRssMiB": 593,
+        "minimumAvailableMiB": 1926,
+        "report": "/tmp/nexus-dsh-compat-wsd3hg/0.2.3-alpha.3/.nexus/smoke/latest.json",
+        "reportSha256": "016068dde870448d698309e5315f828f8c0623310884e8161563c0c55c33a0d2",
+        "evidence": "/tmp/nexus-dsh-compat-wsd3hg/0.2.3-alpha.3/.nexus/smoke/run-QNa9UM",
+        "stages": [
+          {
+            "phase": 1,
+            "passed": true,
+            "checks": 14
+          },
+          {
+            "phase": 2,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 3,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 4,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 5,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 6,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 7,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 8,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 9,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 10,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 11,
+            "passed": true,
+            "checks": 12
+          },
+          {
+            "phase": 12,
+            "passed": true,
+            "checks": 44
+          },
+          {
+            "phase": 13,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 14,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 15,
+            "passed": true,
+            "checks": 7
+          },
+          {
+            "phase": 16,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 17,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 18,
+            "passed": true,
+            "checks": 13
+          },
+          {
+            "phase": 19,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 20,
+            "passed": true,
+            "checks": 8
+          },
+          {
+            "phase": 21,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 23,
+            "passed": true,
+            "checks": 2
+          },
+          {
+            "phase": 24,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 25,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 26,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 27,
+            "passed": true,
+            "checks": 21
+          }
+        ],
+        "deployment": {
+          "checks": 21,
+          "checkNames": [
+            "native_source_task_independent_verification_and_revision",
+            "prepare_builds_and_probes_without_remote_upload",
+            "phone_prepare_binds_release_origin",
+            "same_turn_job_output_wait_has_no_idle_deadlock",
+            "later_desktop_chat_stays_local_without_changing_release_origin",
+            "task_page_publish_uses_original_owner_and_once_only_job",
+            "native_approval_is_turn_enclosed_and_preserves_channel_origin",
+            "actual_ssh_upload_checksum_activation_and_http_health_v1",
+            "second_release_pins_actual_previous_version",
+            "model_publish_requires_original_native_question",
+            "rollback_restores_previous_application_and_rechecks_http",
+            "cancel_drains_exact_native_build_process_without_remote_mutation",
+            "nonzero_deploy_cannot_be_hidden_by_success_text",
+            "failed_release_preserves_previous_site",
+            "reconcile_then_abandon_only_releases_owned_lock",
+            "historical_health_marker_cannot_hide_current_unhealthy_application",
+            "ssh_result_loss_is_unconfirmed_even_after_remote_health_passes",
+            "reconciliation_verifies_release_identity_and_remote_step_markers",
+            "resume_only_unlocks_without_repeating_deploy_start_or_health",
+            "online_version_is_checked_again_after_recovery",
+            "native_storage_persists_release_origin_receipt_and_current_version"
+          ],
+          "fixture": {
+            "ssh": "loopback ssh2 fixture with real OpenSSH clients",
+            "transferProtocols": [
+              "scp"
+            ],
+            "http": "local HTTP fixture representing an existing static site",
+            "releases": 2,
+            "rollback": true,
+            "cancelledBuild": true,
+            "nonzeroExit": 7,
+            "lostResult": 255,
+            "resumedWithoutReplay": true,
+            "productionServer": false
+          }
+        },
+        "additionalCompatibilityChecks": [
+          "hook_browser_login_cannot_replace_own_token",
+          "health_notice_validates_without_browser_login"
+        ]
+      },
+      "logs": {
+        "compatibility": "/tmp/nexus-dsh-compat-wsd3hg/report.json",
+        "native": "/tmp/nexus-m2-finalized-alpha-native.log",
+        "check": "/tmp/nexus-m2-finalized-alpha-check.log",
+        "build": "/tmp/nexus-m2-finalized-alpha-build.log",
+        "tests": "/tmp/nexus-m2-finalized-alpha-tests.log",
+        "entries": "/tmp/nexus-m2-finalized-alpha-entries.log"
+      },
+      "entries": "passed",
+      "install": "passed",
+      "sourceCodeSha256": "2a2645522d6889afed89a20d43735d41b0b86ab37f08252cd727adf9d440194b",
+      "sourceFilesMatchFinalSnapshot": true,
+      "logSha256": {
+        "compatibility": "5848334c28779fdf10c0d743fe60749bf5d9a1061e0d6a725dcc3cbbcee8e46f",
+        "native": "14895cb302738d97f4f8bd9ea3704dc604eaa10322fa25e7c0eb354414845e2a",
+        "check": "bfb077ff2bf5c6001869a391c407704f3ebf8a9e3b194785585328f427136491",
+        "build": "d8449295906a319bc505e14f0bc971ad0f425d1f5651651267162505144143db",
+        "tests": "2864b13b8361a8504d12c22c387edf9892e1e28ce07ac4123874566fc055afbc",
+        "entries": "bf904ae9d686703095c7a07441e73a9eec7a61617fbb8024d8228af751a30d3d"
+      },
+      "installStep": {
+        "name": "install",
+        "status": "passed",
+        "log": "/tmp/nexus-dsh-compat-wsd3hg/0.2.3-alpha.3/install.log",
+        "startedAt": "2026-11-29T01:39:18.461Z",
+        "exitCode": 0,
+        "finishedAt": "2026-11-29T01:40:33.803Z"
+      },
+      "fixtureManifest": "host development dependencies and lock resolution differ from the product manifest; runtime and test source files match the final snapshot"
+    }
+  ],
+  "scriptTests": {
+    "node": "v24.11.1",
+    "tests": 10,
+    "pass": 10,
+    "fail": 0,
+    "skipped": 0,
+    "log": "/tmp/nexus-m2-verified-script-tests.log",
+    "sha256": "679ac5ad5256632861905b9e3d8d3f37b3aa21aa993a4973d18d58b7d289be26"
+  },
+  "officialGeminiProtocol": {
+    "version": "0.71.1",
+    "unmodifiedOfficialCli": true,
+    "enabledInBothRegressionRuns": true,
+    "provider": "local fake provider with isolated homes",
+    "realAccount": false
+  },
+  "scope": [
+    "Real DSH hosts with isolated profiles and local model/channel fixtures",
+    "Actual OpenSSH clients against a loopback ssh2 server and local HTTP application",
+    "Native worktree execution, approvals, delivery ownership, task/release receipts, cancellation and recovery",
+    "Native deployment transfer protocol is recorded per host; a separate regression exercises OpenSSH SFTP checksum failure"
+  ],
+  "notVerified": [
+    "Real model accounts and external model services",
+    "Real phones and live channel accounts",
+    "Production servers or production network failure scenarios",
+    "Real database migration or database recovery commands",
+    "Desktop visual acceptance and Windows/macOS deployment behavior"
+  ],
+  "historicalCompatibility": {
+    "report": "validation/0.2.73-dsh-compat.json",
+    "olderHost": "0.2.1-rc.2",
+    "currentM2RetestedOnOlderHost": false
+  },
+  "finalCodeSnapshot": {
+    "path": "/tmp/nexus-dsh-compat-wsd3hg/source-final",
+    "sha256": "c97fedb406d343695022aaa232591ffda4a6d792096150ff6b4392572fc6ba21",
+    "sourceCodeSha256": "2a2645522d6889afed89a20d43735d41b0b86ab37f08252cd727adf9d440194b",
+    "derivedFrom": "/tmp/nexus-dsh-compat-wsd3hg/source",
+    "changedFiles": [
+      "test/serviceSmokePlugin.ts"
+    ],
+    "codeSha256MatchesRoot": true,
+    "scope": "same frozen snapshot with the final native fixture correction; final documentation and this validation report are updated afterward"
+  }
+}

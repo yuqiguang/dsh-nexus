@@ -109,6 +109,11 @@ export class ChannelWork {
     const source = message.source as { kind: string; form?: string; rpcId?: unknown; callId?: string };
     // A late answer is a native message, but inherits its original question's scope.
     if (source.kind === 'user-question-reply') return this.remoteCall(owner, priorEvents, source.callId);
+    if (source.kind === 'nexus-deployment') {
+      const releaseId = (message.source as { releaseId?: string }).releaseId;
+      const record = releaseId ? this.get(releaseId) : undefined;
+      return !!record?.remote && record.ownerSession === owner;
+    }
     if (source.kind === 'tool-jobs') {
       if ((message.source as { form?: string }).form !== 'notice') return false;
       const body = message.content.map(part => part.type === 'text' ? part.text : '').join('\n');

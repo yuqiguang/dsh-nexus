@@ -1,6 +1,6 @@
 # Nexus 后续功能路线图
 
-整理日期：2026-11-28。以下为建议的开发顺序与交付范围，尚未实现的能力均作为规划记录。
+整理日期：2026-11-28，更新至 2026-11-29。以下为开发顺序与交付范围，已完成部分见文末推进记录。
 
 产品主线：**在电脑上开发本地项目，经过验证与审阅，再将应用部署到服务器运行；手机用于安排、跟进和处理关键交互。** DSH、Nexus 和编码工具运行在开发电脑上，部署目标服务器运行项目应用及其依赖。
 
@@ -8,7 +8,7 @@
 
 Nexus 已有 Codex、Claude Code、Gemini CLI 接入，任务说明单与步骤计划，工作区并发保护，提问与审批，独立命令验证，任务续接与失败恢复，渠道投递与文件交付。
 
-消息路由修复已提交为 `a686ca7`，纳入待发布的 0.2.73：手机发起的工作继续通知手机；电脑普通聊天默认留在电脑；当前绑定会话提供默认关闭的“同步电脑回复到手机”开关，按会话保存，开启不补发旧回复。后续功能沿用这套来源归属规则。
+消息路由修复已提交为 `a686ca7`，纳入 0.2.73 本地提交：手机发起的工作继续通知手机；电脑普通聊天默认留在电脑；当前绑定会话提供默认关闭的“同步电脑回复到手机”开关，按会话保存，开启不补发旧回复。后续功能沿用这套来源归属规则。
 
 ## 开发顺序总览
 
@@ -27,11 +27,11 @@ P0 组成从编码到发布的主要流程；P1 改善结果质量和操作体�
 
 ## 1. DSH 兼容基线与官方能力接入
 
-以核对时的默认发布渠道 `0.2.2-rc.5` 为近期适配目标。仓库默认开发与集成检查依赖已切换为 `0.2.2-rc.5`，Cordis 和 zod 与宿主版本对齐；通过隔离兼容检查分别验证 `0.2.1-rc.2` 与 `0.2.2-rc.5`，区分宿主安装范围与实际验证范围。
+近期适配与主验收环境使用 `0.2.2-rc.5`。仓库默认开发与集成检查依赖已切换为该版，Cordis 和 zod 与宿主版本对齐；0.2.73 通过隔离兼容检查分别验证 `0.2.1-rc.2` 与 `0.2.2-rc.5`，区分宿主安装范围与实际验证范围。
 
 - 在隔离环境验证插件安装、启停、原生任务、审批、会话恢复、客户端槽位和渠道投递，再调整默认开发依赖。
 - 使用 DSH 公开服务与客户端扩展点，保留已有任务、权限和恢复记录的归属。
-- 对 `0.2.3-alpha.2` 单独适配工作目录、连接鉴权、会话状态和客户端产物接口；时间线及新增审阅扩展在对应宿主回归通过后接入。
+- `0.2.3-alpha.3` 已适配公开类型入口、连接与独立 HTTP 路由鉴权、根工具注册表和客户端产物接口，隔离环境采用宿主声明的 Cordis、React 与 React DOM。原生提示词检查识别当前生效片段；时间线及新增审阅扩展仍待后续接入。
 
 交付标准：每个支持的宿主版本都有明确的验证范围；缺少可选官方插件时，任务页面说明可用入口，已有任务仍能读取和处理。
 
@@ -133,7 +133,7 @@ P0 组成从编码到发布的主要流程；P1 改善结果质量和操作体�
 
 | 里程碑 | 范围 | 可交付的用户流程 |
 | --- | --- | --- |
-| M0 | 发布已有路由修复，验证近期 DSH 基线 | 电脑与手机消息来源清楚，已有任务可恢复 |
+| M0 | 交付已有路由修复，验证近期 DSH 基线 | 电脑与手机消息来源清楚，已有任务可恢复 |
 | M1 | 任务操作、目标视图、官方 Git 接入 | 本地提出需求 → 执行 → 检查 → 审阅 → 继续修改或提交 |
 | M2 | SSH 项目部署与发布记录 | 本地验证成果 → 查看发布目标与版本 → 部署 → 检查线上状态 → 必要时回退 |
 | M3 | 行为验收、手机项目入口、真实运行诊断 | 验收证据可追溯，手机能操作对应项目，环境问题可定位 |
@@ -142,6 +142,7 @@ P0 组成从编码到发布的主要流程；P1 改善结果质量和操作体�
 ## 核对来源
 
 - [DSH 0.2.2-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5)与[0.2.3-alpha.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.2)发布记录。
+- 运行验收补充：[DSH 0.2.3-alpha.3 npm 发布包](https://www.npmjs.com/package/@deepseek-ai/dsh/v/0.2.3-alpha.3)及其随包公开接口。
 - 官方[变更请求与工作树](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/forge-bundle/README.zh.md)、[时间线](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/timeline/README.zh.md)、[浏览器操作](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/browser-use.zh.md)、[开发统计](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/client-ui-stats/README.zh.md)。
 - 官方[Codex 子智能体](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/subagent/subagent-codex/README.zh.md)与[Claude Code 子智能体](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/subagent/subagent-claude-code/README.zh.md)。
 - 第三方[dsh-git-worktree](https://github.com/LaoYueHanNi/dsh-git-worktree)、[dsh-multi-agent](https://github.com/kiritoko1029/dsh-multi-agent)、[dsh-atc](https://github.com/littleyellowbicycle/dsh-atc)、[dsh-playwright-cli](https://github.com/chenxuuu/dsh-playwright-cli)、[dsh-usage-dashboard](https://github.com/skkjkk/dsh-usage-dashboard)、[dsh-pocket-plugin](https://github.com/EliasKaslan/dsh-pocket-plugin)。
@@ -150,6 +151,8 @@ P0 组成从编码到发布的主要流程；P1 改善结果质量和操作体�
 
 ## 推进记录
 
-- **M0 验证完成，待公开发布**：0.2.73 在 DSH 0.2.2-rc.5 与 0.2.1-rc.2 分别完成 915 项回归（914 通过、0 失败、1 个官方 Gemini 检查因未配置入口而跳过）、四个插件入口及 25 阶段、301 项原生集成检查，另有 10 项脚本检查通过。使用同一冻结源码及本地模型、渠道夹具，验证记录见 [兼容报告](validation/0.2.73-dsh-compat.json)。本地提交与安装包完成后，通过 GitHub 发布工作流发布；服务器应用部署尚未验收。
-- **M1 实现与新版验收完成，待公开发布**：0.2.74 提供任务页操作、原生目标与项目筛选、Git 成果版本及官方工作树入口。DSH 0.2.2-rc.5 下类型检查、构建、932 项回归（931 通过、0 失败、1 跳过）、10 项脚本及 25 阶段、309 项原生集成检查通过，包含实际工作树内执行与原手机来源归属。验证范围见 [新版验收记录](validation/0.2.74-dsh-validation.json)。
-- M2 到 M4 按上述顺序推进，功能落地后更新此处状态。
+- **M0 已完成并本地提交 `b9df812`，待公开发布**：0.2.73 在 DSH 0.2.2-rc.5 与 0.2.1-rc.2 分别完成 915 项回归（914 通过、0 失败、1 个官方 Gemini 检查因未配置入口而跳过）、四个插件入口及 25 阶段、301 项原生集成检查，另有 10 项脚本检查通过。使用同一冻结源码及本地模型、渠道夹具，验证记录见 [兼容报告](validation/0.2.73-dsh-compat.json)。历史记录不代表 M2 已在旧版宿主或生产服务器验收。
+- **M1 已完成并本地提交 `860f4ed`，待公开发布**：0.2.74 提供任务页操作、原生目标与项目筛选、Git 成果版本及官方工作树入口。DSH 0.2.2-rc.5 下类型检查、构建、932 项回归（931 通过、0 失败、1 跳过）、10 项脚本及 25 阶段、309 项原生集成检查通过，包含实际工作树内执行与原手机来源归属。验证范围见 [新版验收记录](validation/0.2.74-dsh-validation.json)。
+- **M2 实现与新版验收完成，待公开发布**：0.2.75 提供项目 SSH 目标、构建与发布预览、独立发布记录、健康检查、应用回退、取消和断线后核对恢复，并随包提供静态站点示例。DSH 0.2.2-rc.5 与 0.2.3-alpha.3 分别通过类型检查、构建、954 项回归（零失败、零跳过）、四个插件入口及 26 阶段、333 项原生集成检查，部署阶段各 21 项通过；另有 10 项脚本检查通过。完成范围为 Linux 隔离环境、真实 OpenSSH 客户端与回环 SSH/HTTP 应用，包含两次发布、应用回退和恢复不重放；真实账号、手机、生产服务器、数据库迁移恢复及桌面视觉仍需实测。详见 [0.2.75 验收记录](validation/0.2.75-dsh-validation.json)。
+- **下一项 M3 / P1**：按行为验收、手机项目与任务入口、真实运行诊断的顺序推进，关联成果版本与验收证据，并分平台记录实际能力。
+- **后续 M4 / P2**：外部编码工具用量与预算、部署环境与常用模板等扩展。

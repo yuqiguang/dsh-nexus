@@ -6,6 +6,8 @@ Nexus 自有代码采用 [MIT License](LICENSE)。第三方代码、程序和服
 
 0.2.73 将源码开发宿主升级到 DSH 0.2.2-rc.5，开发依赖 Cordis 固定为 4.1.0、zod 固定为 4.6.6，与宿主声明对齐；均采用 MIT 许可。Nexus 的直接运行依赖未调整，安装包仍不包含宿主、开发依赖或编码工具实现。Gemini CLI 继续作为用户单独安装的编码工具。
 
+0.2.75 增加开发依赖 `ssh2` 1.17.0 与 `@types/ssh2` 1.15.6，均为 MIT 许可，用于本地 SSH 测试夹具，不随安装包分发。实际部署调用用户电脑已有的 OpenSSH `ssh`、`scp`。默认开发宿主保留 DSH 0.2.2-rc.5；适配预览宿主 0.2.3-alpha.3 时使用它声明的 Cordis 4.2.0-alpha.2 和 React/React DOM 19.3.1 起的 19.x，均为 MIT 许可。
+
 ## 分发范围
 
 Nexus 的 `.tgz` 安装包包含本项目编译后的插件、客户端界面、配置、语言文件和项目说明，不打包 `node_modules`、DSH、React、Codex、Claude Agent SDK 或 Gemini CLI 的实现。服务端依赖在安装时由包管理器取得；客户端使用宿主提供的 React。源码开发依赖也由 `npm ci` 单独安装。
@@ -35,8 +37,8 @@ Nexus 的 `.tgz` 安装包包含本项目编译后的插件、客户端界面、
 
 ## 宿主与编码工具
 
-- **DeepSeek Harness（DSH）及其公开服务包**：本版允许 DSH `0.2.x`（含预发布版），已适配 `0.2.2-rc.5`，使用 MIT 许可的[官方项目](https://github.com/deepseek-ai/deepseek-harness)。`@deepseek-ai/cordis` 以 `^4.0.4` 声明，实际安装版本以锁文件为准。Nexus 是独立第三方插件，不代表 DeepSeek 官方产品或背书。
-- **React**：宿主提供 `18.3.1`，采用 MIT 许可。`zod` 也是 MIT 许可，其实际安装版本以锁文件为准。
+- **DeepSeek Harness（DSH）及其公开服务包**：本版允许 DSH `0.2.x`（含预发布版），适配候选版 `0.2.2-rc.5` 和预览版 `0.2.3-alpha.3`，使用 MIT 许可的[官方项目](https://github.com/deepseek-ai/deepseek-harness)。`@deepseek-ai/cordis` 以 `^4.0.4 || 4.2.0-alpha.2` 声明，默认开发安装 4.1.0，预览版隔离环境安装 4.2.0-alpha.2。Nexus 是独立第三方插件，不代表 DeepSeek 官方产品或背书。
+- **React**：客户端由宿主提供 React，peer 为 `18.3.1 || ^19.3.1`；默认开发使用 18.3.1，预览版隔离测试按宿主要求使用 React 和 React DOM 19.3.1 起的 19.x，均采用 MIT 许可。`zod` 也是 MIT 许可，其实际安装版本以锁文件为准。
 - **Codex**：本版推荐 `0.155.1`，程序单独安装；其代码许可和模型服务条款分别适用，参见[上游项目](https://github.com/openai/codex)。本项目不附带其程序、账号或服务额度。
 - **Gemini CLI**：本版推荐 `@google/gemini-cli` `0.71.1`，采用 Apache-2.0 许可，参见[上游项目及 LICENSE](https://github.com/google-gemini/gemini-cli/blob/main/LICENSE)。托管安装从官方 npm 发布包取得程序及其许可文件，不作为 Nexus 的直接依赖，也不打入 Nexus 安装包。Google 模型、账号和兼容网关另适用相应服务条款。
 - **Claude Agent SDK**：本版推荐 `0.3.273`，为可选 peer 依赖和源码开发依赖。该发布包的 `LICENSE.md` 声明：
