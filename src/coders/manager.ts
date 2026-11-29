@@ -1,3 +1,4 @@
+import { taskDiagnostics, type TaskDiagnostics } from './run-evidence.js';
 import type { CoderReviewPolicy } from './review-policy.js';
 import { requireWindowsFirewall } from './windows-firewall.js';
 import { taskStatusLabel } from './status.js';
@@ -16,6 +17,7 @@ import { CODER_NAMES, type CoderKind, type HabitRule, type TaskRecord } from './
 import { coderHomes, type CoderHomes } from './transcript.js';
 
 export interface CoderStatusView {
+  diagnostics?: TaskDiagnostics;
   windowsSandbox?: WindowsSandboxStatus | 'checking' | 'failed';
   managed: InstallStatus;
   system: InstallStatus;
@@ -56,9 +58,9 @@ export interface CodersView {
   recentTasks: { id: string; coder: CoderKind; status: TaskRecord['status']; statusLabel?: string; description: string; updatedAt: number; cwd?: string; ownerSession?: string; objective?: string }[];
 }
 
-export type CodexRuntime = { command: string; env: NodeJS.ProcessEnv; source: CoderSource; model?: string };
-export type ClaudeRuntime = { sdkPath?: string; executable?: string; env: NodeJS.ProcessEnv; source: CoderSource; model?: string };
-export type GeminiRuntime = GeminiLaunch & { source: CoderSource };
+export type CodexRuntime = { command: string; env: NodeJS.ProcessEnv; source: CoderSource; model?: string; toolVersion?: string };
+export type ClaudeRuntime = { sdkPath?: string; executable?: string; env: NodeJS.ProcessEnv; source: CoderSource; model?: string; toolVersion?: string };
+export type GeminiRuntime = GeminiLaunch & { source: CoderSource; toolVersion?: string };
 type UnavailableRuntime = { error: string; waitingForInstall?: CoderKind };
 
 /** Everything the supervisor needs at dispatch time; `error` carries a user-facing reason a coder cannot run. */
@@ -333,7 +335,7 @@ export class CodersManager {
     else if (codexPlatformProblem) codex = { error: codexPlatformProblem };
     else {
       if (codexPick.active === 'managed') await this.ensureCodexHome(settings);
-      codex = { command: detection.codex[codexPick.active].path!, env: this.codexEnv(settings, codexPick.active), source: codexPick.active,
+      codex = { command: detection.codex[codexPick.active].path!, env: this.codexEnv(settings, codexPick.active), source: codexPick.active, toolVersion: detection.codex[codexPick.active].version,
         ...(settings.codex.model && codexPick.active === 'system' ? { model: settings.codex.model } : {}) };
       const sandboxProblem = platform === 'win32' && securityMode !== 'full' ? this.settingUpSandbox ? 'Windows 沙箱正在配置，请稍候。' : await this.checkWindowsSandbox(codex.command, codex.env) : undefined;
       const firewallProblem = platform === 'win32' && securityMode === 'strict' && !sandboxProblem ? await requireWindowsFirewall().then(() => undefined, () => '严格模式需要有效的 Windows 防火墙网络隔离；请配置防火墙，或为新任务选择标准模式。') : undefined;
@@ -355,7 +357,7 @@ export class CodersManager {
       }
       else claude = { ...(claudePick.active === 'managed' ? { sdkPath: detection.claude.managed.path! } : {}),
         ...(claudePick.active === 'system' && detection.claude.system.executable ? { executable: detection.claude.system.executable } : {}),
-        env: this.claudeEnv(settings), source: claudePick.active, ...(settings.claude.model ? { model: settings.claude.model } : {}) };
+        env: this.claudeEnv(settings), source: claudePick.active, toolVersion: detection.claude[claudePick.active].version, ...(settings.claude.model ? { model: settings.claude.model } : {}) };
     }
     const geminiPick = this.pick('gemini', settings.gemini.source, detection.gemini);
     let gemini: NonNullable<EffectiveRuntime['gemini']>;
@@ -369,7 +371,7 @@ export class CodersManager {
       else {
         const path = detection.gemini[geminiPick.active].path!;
         gemini = { command: /\.m?js$/i.test(path) ? process.execPath : path, ...(/\.m?js$/i.test(path) ? { args: [path] } : {}),
-          env: this.geminiEnv(settings, geminiPick.active), home: this.deps.layout.geminiHome, source: geminiPick.active,
+          env: this.geminiEnv(settings, geminiPick.active), home: this.deps.layout.geminiHome, source: geminiPick.active, toolVersion: detection.gemini[geminiPick.active].version,
           authMethod: settings.gemini.baseUrl ? 'gateway' : key ? 'gemini-api-key' : 'oauth-personal', ...(settings.gemini.model ? { model: settings.gemini.model } : {}) };
       }
     }
@@ -414,6 +416,7 @@ export class CodersManager {
       ready: !('error' in resolved), ...('error' in resolved ? { problem: resolved.error,
         ...(resolved.waitingForInstall ? { waitingForInstall: resolved.waitingForInstall } : {}) } : {}),
       ...(this.lastTask(kind) ? { lastTask: this.lastTask(kind) } : {}),
+      ...(this.tasks?.list().find(task => task.coder === kind && !task.verificationOnly) ? { diagnostics: taskDiagnostics(this.tasks.list().find(task => task.coder === kind && !task.verificationOnly)!) } : {}),
     });
     const codex = status('codex', codexPick, detection.codex, runtime.codex);
     if ((this.deps.detect?.host?.platform ?? process.platform) === 'win32' && settings.securityMode !== 'full' && codexPick.active !== 'none') codex.windowsSandbox = this.settingUpSandbox ? 'checking' : this.sandbox?.status ?? 'failed';

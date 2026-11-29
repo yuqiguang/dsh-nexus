@@ -114,7 +114,7 @@ test('interrupted tasks are pushed to the dispatching chat at startup, and a mis
   const notices: { sessionId: string; text: string; deliveryId: string }[] = [];
   const { ctx, tasks, registered } = coderContext([running, done]);
   const store = await installCoders(ctx, { roots: ['/home/dev/project'], notifier: { async notify(sessionId, text, deliveryId) { notices.push({ sessionId, text, deliveryId }); return true; } } });
-  assert.deepEqual(registered, ['coder_brief', 'coder_task', 'coder_status', 'coder_steer', 'coder_rules', 'coder_package']);
+  assert.deepEqual(registered, ['coder_brief', 'coder_diagnose', 'coder_quality', 'coder_task', 'coder_status', 'coder_steer', 'coder_rules', 'coder_package']);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(notices.length, 1);
   assert.equal(notices[0]!.sessionId, running.ownerSession);

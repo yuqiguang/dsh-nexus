@@ -1,3 +1,4 @@
+import { criterionEvidence } from '../src/coders/delivery.js';
 import { channelWorkFixture } from './channel-work-fixture.js';
 import { CODEX_RESULT_SCHEMA, parseTurnResult } from '../src/coders/turn-result.js';
 import assert from 'node:assert/strict';
@@ -14,7 +15,10 @@ import { commandPathTokens, hardRule, isInside, isProtectedPath } from '../src/c
 import { CoderStore, taskSchema, type CoderDomain, type DomainOpener } from '../src/coders/store.js';
 import type { CoderRequest, TaskRecord } from '../src/coders/types.js';
 import { changedFiles, runVerifyCommand, snapshotWorkTree, verifyTask } from '../src/coders/verify.js';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { taskDiagnostics } from '../src/coders/run-evidence.js';
+import { taskQuality, qualityPassed } from '../src/coders/quality.js';
 import { symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -856,7 +860,10 @@ function coderHarness(reachUser?: (questions: AskUserQuestionItem[]) => { id: st
     on() { return () => {}; },
     sandbox: { async confine(argv: string[]) { return { argv, enforcement: 'full' }; } },
     storageDomain: { async open() { return domain; } },
-    tools: { register(tool: { name: string; execute(args: unknown, exec?: unknown): Promise<Record<string, string>> }) { tools.set(tool.name, tool); return () => {}; } },
+    tools: { async execute(input: { name: string; arguments: unknown; agent: Agent; callId: string; rootCallId?: string; signal: AbortSignal }) {
+      const value = await tools.get(input.name)!.execute(input.arguments, { ...input, deferContext() {} });
+      return { isError: false, value, content: [] };
+    }, register(tool: { name: string; execute(args: unknown, exec?: unknown): Promise<Record<string, string>> }) { tools.set(tool.name, tool); return () => {}; } },
     systemPrompt: { section() { return () => {}; }, getSectionOrder() { return 10; } },
     sessionController: { async resolveAgent() { return reachUser || sessionWorkspace ? { agent: { id: task().ownerSession, session } as unknown as Agent } : { error: new Error('not live') }; } },
     userQuestions: { async ask(request: { questions: AskUserQuestionItem[] }) {
@@ -872,9 +879,128 @@ function coderHarness(reachUser?: (questions: AskUserQuestionItem[]) => { id: st
       return `job-${jobs.length}`;
     } },
   } as unknown as Context;
-  const run = (name: string, args: unknown, owner = task().ownerSession) => tools.get(name)!.execute(args, { agent: { id: owner, session }, callId: 'harness-call', rootCallId: 'harness-call' });
+  const run = (name: string, args: unknown, owner = task().ownerSession) => tools.get(name)!.execute(args, { agent: { id: owner, session }, callId: 'harness-call', rootCallId: 'harness-call', signal: new AbortController().signal, deferContext() {} });
   return { ctx, run, jobs, panels, asked, session, tasks: tables.tasks as Map<string, TaskRecord>, rules: tables.rules as Map<string, HabitRule>, briefs: tables.briefs as Map<string, CoderBrief> };
 }
+
+test('diagnostics run real sample commands, preserve their assertions, and resume the original coder session', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'nexus-diagnostic-flow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const harness = coderHarness(undefined, root);
+  let launches = 0, tamper = false, noOperations = false;
+  const query: ClaudeQuery = async function* ({ options }) {
+    launches++;
+    if (options.resume) assert.equal(options.resume, 'diagnostic-thread');
+    yield { type: 'system', subtype: 'init', session_id: 'diagnostic-thread' };
+    const input = JSON.parse(await readFile(join(options.cwd!, 'input.json'), 'utf8'));
+    const content = JSON.stringify({ nonce: input.nonce, sum: input.values.reduce((a: number, b: number) => a + b, 0) });
+    await writeFile(join(options.cwd!, 'result.json'), content);
+    await promisify(execFile)(process.execPath, ['exercise.cjs'], { cwd: options.cwd! });
+    if (!noOperations) {
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'write', name: 'Write', input: { file_path: join(options.cwd!, 'result.json'), content } },
+        { type: 'tool_use', id: 'command', name: 'Bash', input: { command: 'node exercise.cjs' } }] } };
+      yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'write', content: 'written' }, { type: 'tool_result', tool_use_id: 'command', content: 'done' }] } };
+    }
+    if (tamper) await writeFile(join(options.cwd!, 'verify.cjs'), 'process.exit(0)');
+    yield { type: 'result', subtype: 'success', result: 'sample complete' };
+  };
+  await installCoders(harness.ctx, { roots: [root], defaultCoder: 'claude', query, safetyReviewer: async () => ({ safe: true, reason: 'local fixture' }) });
+  const first = await harness.run('coder_diagnose', { action: 'start', coder: 'claude' });
+  await harness.jobs.at(-1)!.done;
+  const task = harness.tasks.get(first.task_id!)!;
+  assert.equal(task.result?.verification, 'passed', task.result?.detail);
+  assert.ok(task.diagnostic);
+  assert.deepEqual(task.runEvidence?.operations, { command: 1, 'file-read': 0, 'file-write': 1, other: 0 });
+  assert.equal(task.runEvidence?.resumedSessionObserved, false);
+  assert.match((await harness.run('coder_diagnose', { action: 'report', task_id: task.id })).text!, /模型运行：有通过证据/);
+  assert.equal((await readFile(join(task.cwd, 'verify.cjs'), 'utf8')).includes('assert.deepEqual'), true);
+  const resumed = await harness.run('coder_diagnose', { action: 'resume', task_id: task.id });
+  await harness.jobs.at(-1)!.done;
+  const next = harness.tasks.get(resumed.task_id!)!;
+  assert.equal(next.resumedFrom, task.id);
+  assert.equal(next.coderSessionId, task.coderSessionId);
+  assert.equal(next.runEvidence?.resumedSessionObserved, true);
+  assert.equal(next.result?.verification, 'passed');
+  assert.equal(launches, 2);
+  tamper = true;
+  const broken = await harness.run('coder_diagnose', { action: 'start', coder: 'claude' });
+  await harness.jobs.at(-1)!.done;
+  assert.equal(harness.tasks.get(broken.task_id!)!.status, 'failed');
+  assert.match(harness.tasks.get(broken.task_id!)!.result!.detail!, /检查脚本已变化/);
+  tamper = false; noOperations = true;
+  const fabricated = await harness.run('coder_diagnose', { action: 'start', coder: 'claude' });
+  await harness.jobs.at(-1)!.done;
+  assert.notEqual(harness.tasks.get(fabricated.task_id!)!.result?.verification, 'passed', 'files alone cannot prove coder operations');
+  await assert.rejects(harness.run('coder_diagnose', { action: 'report', task_id: task.id }, 'other-owner'), /不属于/);
+});
+
+test('version-bound final review and behavioral evidence preserve actual verification and required delivery conditions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'nexus-quality-flow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'verify.cjs'), 'console.log("behavior checked")');
+  const harness = coderHarness(undefined, root);
+  const query: ClaudeQuery = async function* ({ options }) {
+    await writeFile(join(options.cwd!, 'result.json'), '{"behavior":"observed"}');
+    yield { type: 'system', subtype: 'init', session_id: 'quality-thread' };
+    yield { type: 'result', subtype: 'success', result: 'created report' };
+  };
+  await installCoders(harness.ctx, { roots: [root], query, defaultCoder: 'claude', safetyReviewer: async () => ({ safe: true, reason: 'fixture' }) });
+  const brief = await harness.run('coder_brief', { action: 'save', objective: 'behavior check', acceptance: ['report reflects behavior'] });
+  const briefId = /cb-[0-9a-f]+/.exec(brief.text!)![0];
+  const result = await harness.run('coder_task', { description: 'create report', brief_id: briefId, brief_revision: 1, acceptance_ids: ['a1'],
+    verify: 'node verify.cjs', outputs: ['result.json'], quality_review_required: true });
+  await harness.jobs.at(-1)!.done;
+  const task = harness.tasks.get(result.task_id!)!;
+  const binding = { task_id: task.id, revision: task.result!.revision!.sha256 };
+  const originalAcceptance = criterionEvidence(harness.briefs.get(briefId)!, [...harness.tasks.values()], 'a1').evidence;
+  assert.equal(taskQuality(task).state, 'required');
+  assert.equal(dependencyPassed(task), false);
+  assert.match((await harness.run('coder_brief', { action: 'delivery', brief_id: briefId })).text!, /最终改动复核尚未通过/);
+  await assert.rejects(harness.run('coder_quality', { action: 'review', ...binding, summary: 'reviewed', files: [], findings: [] }), /覆盖全部/);
+  await harness.run('coder_quality', { action: 'review', ...binding, summary: 'Reviewed the final report and boundary case', files: ['result.json'], findings: [{ severity: 'error', text: 'missing boundary scenario', resolved: false }] });
+  assert.equal(qualityPassed(harness.tasks.get(task.id)!), false);
+  assert.equal(harness.tasks.get(task.id)!.result?.verifyOk, true, 'review does not rewrite test evidence');
+  const findingId = harness.tasks.get(task.id)!.quality!.reviews.at(-1)!.findings[0]!.id;
+  await harness.run('coder_quality', { action: 'review', ...binding, summary: 'Omitted finding must remain open', files: ['result.json'], findings: [] });
+  assert.equal(qualityPassed(harness.tasks.get(task.id)!), false);
+  await harness.run('coder_quality', { action: 'review', ...binding, summary: 'Boundary scenario rechecked', files: ['result.json'], findings: [{ id: findingId, severity: 'error', text: 'boundary scenario covered', resolved: true }] });
+  assert.equal(dependencyPassed(harness.tasks.get(task.id)!), true);
+  assert.equal(criterionEvidence(harness.briefs.get(briefId)!, [...harness.tasks.values()], 'a1').evidence, originalAcceptance, 'quality annotations preserve feedback on identical results');
+  await harness.run('coder_quality', { action: 'evidence', ...binding, kind: 'report', criterion: 'a1', path: 'result.json', command: 'node verify.cjs', note: 'Actual fixture report; scope is local JSON behavior.' });
+  assert.equal(taskQuality(harness.tasks.get(task.id)!).evidence[0]!.current, true);
+  await assert.rejects(harness.run('coder_quality', { action: 'evidence', ...binding, kind: 'report', path: 'not-checked.json', note: 'missing' }), /尚未独立核验/);
+  await assert.rejects(harness.run('coder_quality', { action: 'evidence', ...binding, kind: 'reproduction', command: 'node never-ran.cjs', note: 'not run' }), /没有实际执行/);
+  await assert.rejects(harness.run('coder_quality', { action: 'review', ...binding, revision: '0'.repeat(64), summary: 'wrong version', files: ['result.json'], findings: [] }), /版本不匹配/);
+  const saved = taskSchema.parse(harness.tasks.get(task.id));
+  assert.equal(saved.quality!.reviews.length, 3);
+  assert.equal(saved.quality!.evidence[0]!.sha256, task.result!.artifactChecks![0]!.sha256);
+  await writeFile(join(root, 'result.json'), '{"behavior":"changed"}');
+  await assert.rejects(harness.run('coder_quality', { action: 'review', ...binding, summary: 'changed', files: ['result.json'], findings: [] }), /成果已变化/);
+  const latest = await harness.run('coder_task', { resume_task_id: task.id, verification_only: true });
+  await harness.jobs.at(-1)!.done;
+  const continued = harness.tasks.get(latest.task_id!)!;
+  assert.equal(continued.qualityReviewRequired, true);
+  assert.equal(taskQuality(continued).state, 'stale');
+  assert.equal(taskQuality(continued).evidence[0]!.current, false);
+  assert.equal(dependencyPassed(continued), false);
+  assert.equal(taskDiagnostics(continued).stages.find(stage => stage.name === '模型运行')!.state, 'skipped');
+  await assert.rejects(harness.run('coder_quality', { action: 'review', task_id: continued.id, revision: continued.result!.revision!.sha256,
+    summary: 'verification has no new files', files: [], findings: [] }), /覆盖全部/);
+  await harness.run('coder_quality', { action: 'review', task_id: continued.id, revision: continued.result!.revision!.sha256,
+    summary: 'Reviewed the changed report after verification', files: ['result.json'], findings: [] });
+  assert.equal(dependencyPassed(harness.tasks.get(continued.id)!), true, 'verification-only recovery preserves the full review scope');
+  assert.equal(harness.asked.length, 0, 'quality recording never asks for a new approval');
+});
+
+test('historical configuration, allocated sessions, and failed providers never claim successful operations', () => {
+  const old = task(); old.result = { summary: 'all tools worked; authentication failed', execution: 'failed', changedFiles: [], outsideRoots: [] };
+  assert.equal(taskDiagnostics(old).stages.find(stage => stage.name === '文件与命令')!.state, 'unknown');
+  const modern = { ...old, runEvidence: { version: 1 as const, platform: 'linux', arch: 'x64', node: 'v24', sessionObserved: true, resumedSessionObserved: false,
+    operations: { command: 0, 'file-read': 0, 'file-write': 0, other: 0 }, providerFailure: 'authentication' as const } };
+  assert.equal(taskDiagnostics(modern).stages.find(stage => stage.name === '模型运行')!.state, 'failed');
+  assert.match(taskDiagnostics(modern).next, /凭据/);
+  assert.equal(qualityPassed(old), true, 'ordinary tasks have no additional review requirement');
+});
 
 test('dispatch defaults to its native session, reports the directory, and resumes in the original subdirectory', async t => {
   const root = await mkdtemp(join(tmpdir(), 'nexus-dispatch-workspace-'));

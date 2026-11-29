@@ -192,6 +192,21 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
   // The fake Claude only asks after the dispatching turn has ended, so escalation must find the idle agent on its own.
   const query: ClaudeQuery = ({ prompt, options }) => (async function* (): AsyncIterable<ClaudeStreamMessage> {
     claude.started++;
+    if (options.cwd?.includes('nexus-diagnostic-')) {
+      if (options.resume) assert.equal(options.resume, 'claude-diagnostic-session');
+      yield { type: 'system', subtype: 'init', session_id: 'claude-diagnostic-session' };
+      const input = JSON.parse(await readFile(join(options.cwd, 'input.json'), 'utf8'));
+      const content = JSON.stringify({ nonce: input.nonce, sum: input.values.reduce((a: number, b: number) => a + b, 0) });
+      assert.equal((await options.canUseTool('Write', { file_path: join(options.cwd, 'result.json'), content }, { signal: options.abortController.signal })).behavior, 'allow');
+      await writeFile(join(options.cwd, 'result.json'), content);
+      assert.equal((await options.canUseTool('Bash', { command: 'node exercise.cjs' }, { signal: options.abortController.signal })).behavior, 'allow');
+      await promisify(execFile)(process.execPath, ['exercise.cjs'], { cwd: options.cwd });
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'diagnostic-write', name: 'Write', input: { file_path: join(options.cwd, 'result.json'), content } },
+        { type: 'tool_use', id: 'diagnostic-command', name: 'Bash', input: { command: 'node exercise.cjs' } }] } };
+      yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'diagnostic-write', content: 'written' }, { type: 'tool_result', tool_use_id: 'diagnostic-command', content: 'done' }] } };
+      yield { type: 'result', subtype: 'success', result: 'diagnostic complete' };
+      return;
+    }
     if (prompt.startsWith('工作树目录验收')) {
       assert.notEqual(options.cwd, model.coderCwd);
       await writeFile(join(options.cwd!, 'isolated-result.txt'), 'worktree only');
@@ -471,6 +486,36 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.equal(claude.started, 4, 'one explicit worktree task and one explicit continuation each launch one coder session');
     assert.equal(store.get(resumedByPage.newTaskId)!.coderSessionId, done.coderSessionId);
     assert.equal(store.get(resumedByPage.newTaskId)!.decisions.filter(decision => decision.layer === 'user').length, 0, 'old approvals are not copied');
+    const diagnostic = await agent.runMaintenance(signal => smokeTool(ctx, { agent, signal, callId: ToolCallId('native-diagnostic-start'),
+      name: 'coder_diagnose', arguments: { action: 'start', coder: 'claude' } }));
+    assert.equal(diagnostic.isError, false, JSON.stringify(diagnostic.content));
+    const diagnosticId = (diagnostic.value as { task_id: string }).task_id;
+    await until(() => store.get(diagnosticId)?.status === 'completed', 'native diagnostic sample', 10_000);
+    await agent.whenIdle(); await bridge.drain();
+    const diagnosticDone = store.get(diagnosticId)!;
+    assert.equal(diagnosticDone.result?.verification, 'passed', diagnosticDone.result?.detail);
+    assert.equal(diagnosticDone.runEvidence?.operations.command, 1);
+    assert.equal(diagnosticDone.runEvidence?.operations['file-write'], 1);
+    assert.ok(diagnosticDone.diagnostic);
+    const diagnosticPage = await readTask('get', { id: diagnosticId }) as TaskDetailView;
+    assert.equal(diagnosticPage.diagnostics?.stages.find(stage => stage.name === '模型运行')?.state, 'passed');
+    const qualityBinding = { task_id: diagnosticId, revision: diagnosticDone.result!.revision!.sha256 };
+    const qualityResult = await agent.runMaintenance(signal => smokeTool(ctx, { agent, signal, callId: ToolCallId('native-final-review'), name: 'coder_quality',
+      arguments: { action: 'review', ...qualityBinding, summary: '已核对样例最终改动与固定断言', files: diagnosticDone.result!.changedFiles, findings: [] } }));
+    assert.equal(qualityResult.isError, false, JSON.stringify(qualityResult.content));
+    const behaviorResult = await agent.runMaintenance(signal => smokeTool(ctx, { agent, signal, callId: ToolCallId('native-behavior-evidence'), name: 'coder_quality',
+      arguments: { action: 'evidence', ...qualityBinding, kind: 'report', path: 'result.json', command: 'node verify.cjs', note: '真实本地样例命令检查 JSON 输出；模型与渠道为本地夹具。' } }));
+    assert.equal(behaviorResult.isError, false, JSON.stringify(behaviorResult.content));
+    assert.equal((await readTask('get', { id: diagnosticId }) as TaskDetailView).quality?.evidence[0]?.current, true);
+    const diagnosticResume = await agent.runMaintenance(signal => smokeTool(ctx, { agent, signal, callId: ToolCallId('native-diagnostic-resume'),
+      name: 'coder_diagnose', arguments: { action: 'resume', task_id: diagnosticId } }));
+    assert.equal(diagnosticResume.isError, false, JSON.stringify(diagnosticResume.content));
+    const diagnosticResumeId = (diagnosticResume.value as { task_id: string }).task_id;
+    await until(() => store.get(diagnosticResumeId)?.status === 'completed', 'native diagnostic resume', 10_000);
+    await agent.whenIdle(); await bridge.drain();
+    assert.equal(store.get(diagnosticResumeId)!.coderSessionId, diagnosticDone.coderSessionId);
+    assert.equal(store.get(diagnosticResumeId)!.runEvidence?.resumedSessionObserved, true);
+    assert.equal(store.get(diagnosticResumeId)!.result?.verification, 'passed');
     await bridge.close();
     await channelWork.close();
     const restoredWork = await ChannelWork.open(ctx.storageDomain);
@@ -480,9 +525,12 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     } finally { await restoredWork.close(); }
     await writeFile(join(model.coderCwd, 'local-check.cjs'), `const http=require('http'); const s=http.createServer((q,r)=>r.end('native-local')); s.listen(0,'127.0.0.1',async()=>{ const value=await fetch('http://127.0.0.1:'+s.address().port).then(r=>r.text()); if(value!=='native-local')process.exit(1);console.log(value);s.closeAllConnections();s.close(); });`);
     assert.match(await localCheck(ctx, model.coderCwd, sessionId, 'node local-check.cjs', undefined, new AbortController().signal), /native-local/);
+    const qualitySnapshot = store.get(diagnosticId)!.quality, resumeEvidence = store.get(diagnosticResumeId)!.runEvidence;
     await store.close();
     const reopened = await CoderStore.open(ctx.storageDomain);
-    try { assert.equal(reopened.get(done.id)!.brief?.cwd, done.cwd, 'bound project snapshot survives native storage reopening');
+    try { assert.deepEqual(reopened.get(diagnosticId)!.quality, qualitySnapshot, 'quality evidence survives native storage reopening');
+      assert.deepEqual(reopened.get(diagnosticResumeId)!.runEvidence, resumeEvidence, 'run evidence survives native storage reopening');
+      assert.equal(reopened.get(done.id)!.brief?.cwd, done.cwd, 'bound project snapshot survives native storage reopening');
       assert.deepEqual(reopened.get(done.id)!.safetyReviews, audits, 'native task audit survives closing and reopening storage');
       assert.deepEqual(reopened.get(done.id)!.retry, done.retry, 'retry state survives native storage reopening');
       assert.deepEqual(reopened.get(done.id)!.decisions.find(decision => decision.layer === 'user')!.authorization, approval, 'once-only approval provenance survives native storage reopening');
@@ -492,7 +540,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       assert.deepEqual(reopened.action(verifyRequest.requestId)!.result, verified, 'task-page receipts survive reopening'); }
     finally { await reopened.close(); }
     await writeFile(config.reportFile, JSON.stringify({ passed: true, phase: config.phase, modelCalls: model.calls, sessionId,
-      checks: ['native_effective_worktree_coder_output_isolated_from_original', 'native_task_page_verification_uses_public_executor_without_coder', 'native_task_page_resume_and_cancel_keep_exact_owner_and_coder_session', 'native_task_page_duplicate_receipt_does_not_replay_dispatch', 'native_task_page_origin_survives_later_desktop_turn', 'native_task_revision_captures_git_before_and_after_checks', 'native_worktree_action_starts_new_session_at_recorded_commit_without_moving_task', 'native_worktree_keeps_original_uncommitted_files', 'native_owner_approval_receipt_scoped_and_persisted', 'native_per_criterion_file_evidence_persisted', 'native_direct_write_conflict_rejected_before_approval', 'native_read_available_during_coder', 'native_bash_job_keeps_workspace_lease', 'native_bash_notice_origin_persists_by_message_id', 'native_channel_task_origin_persisted', 'native_task_question_delivery_correlation', 'native_job_notice_origin_verified', 'planned_dispatch_uses_saved_description', 'bound_project_snapshot_survives_native_storage_reopen', 'empty_review_retries_once_through_native_llm_without_new_turn_or_prompt', 'review_failure_and_usage_audit_survives_native_storage_reopen', 'task_cards_link_native_notice_by_owner_and_stable_task_id', 'task_card_placement_survives_storage_reopen_without_replay', 'transient_failure_resumes_same_native_job_and_session', 'automatic_resume_audit_survives_native_storage_reopen', 'task_recovery_keeps_native_approval_scope', 'task_recovery_preserves_verified_steps_and_exposes_checks', 'task_detail_reads_owner_and_goal_acceptance_without_new_execution', 'native_safety_review_uses_owner_model_and_task_audit_without_changing_history', 'local_check_uses_native_sandbox_and_private_loopback', 'coder_task_dispatches_native_job', 'brief_links_task_without_claiming_entire_goal_complete', 'validated_plan_supplies_native_job_verification', 'hard_rule_denies_credential_read_without_user', 'escalation_reaches_channel_after_turn_end',
+      checks: ['native_diagnostic_sample_uses_public_task_execution_and_real_local_commands', 'native_diagnostic_resume_checks_original_coder_session', 'native_task_details_distinguish_observed_runtime_phases', 'native_final_review_binds_checked_revision', 'native_behavior_report_binds_verified_file_and_command', 'native_quality_and_run_evidence_survive_storage_reopen', 'native_effective_worktree_coder_output_isolated_from_original', 'native_task_page_verification_uses_public_executor_without_coder', 'native_task_page_resume_and_cancel_keep_exact_owner_and_coder_session', 'native_task_page_duplicate_receipt_does_not_replay_dispatch', 'native_task_page_origin_survives_later_desktop_turn', 'native_task_revision_captures_git_before_and_after_checks', 'native_worktree_action_starts_new_session_at_recorded_commit_without_moving_task', 'native_worktree_keeps_original_uncommitted_files', 'native_owner_approval_receipt_scoped_and_persisted', 'native_per_criterion_file_evidence_persisted', 'native_direct_write_conflict_rejected_before_approval', 'native_read_available_during_coder', 'native_bash_job_keeps_workspace_lease', 'native_bash_notice_origin_persists_by_message_id', 'native_channel_task_origin_persisted', 'native_task_question_delivery_correlation', 'native_job_notice_origin_verified', 'planned_dispatch_uses_saved_description', 'bound_project_snapshot_survives_native_storage_reopen', 'empty_review_retries_once_through_native_llm_without_new_turn_or_prompt', 'review_failure_and_usage_audit_survives_native_storage_reopen', 'task_cards_link_native_notice_by_owner_and_stable_task_id', 'task_card_placement_survives_storage_reopen_without_replay', 'transient_failure_resumes_same_native_job_and_session', 'automatic_resume_audit_survives_native_storage_reopen', 'task_recovery_keeps_native_approval_scope', 'task_recovery_preserves_verified_steps_and_exposes_checks', 'task_detail_reads_owner_and_goal_acceptance_without_new_execution', 'native_safety_review_uses_owner_model_and_task_audit_without_changing_history', 'local_check_uses_native_sandbox_and_private_loopback', 'coder_task_dispatches_native_job', 'brief_links_task_without_claiming_entire_goal_complete', 'validated_plan_supplies_native_job_verification', 'hard_rule_denies_credential_read_without_user', 'escalation_reaches_channel_after_turn_end',
         'native_brief_review_requires_explicit_user_request', 'standard_command_reviewed_without_user', 'steps_recorded_while_waiting', 'job_panel_shows_steps_outside_the_model_read', 'channel_answer_resumes_claude', 'online_verification_gets_scoped_dsh_review', 'coder_research_uses_native_web_providers', 'job_completion_wakes_idle_agent', 'report_delivered_to_channel'],
     }, null, 2));
   }

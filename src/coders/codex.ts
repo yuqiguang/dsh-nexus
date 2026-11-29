@@ -1,3 +1,4 @@
+import type { SuccessfulOperation } from './run-evidence.js';
 import { CODEX_RESULT_SCHEMA, parseTurnResult } from './turn-result.js';
 import { coderPrompt } from './brief.js';
 import { WINDOWS_CODER_GUIDANCE } from './runtime.js';
@@ -42,7 +43,7 @@ export interface CodexRunDeps {
   /** Detail for the job's own panel only, never the model or the task record: a command's exit code and the end of its output. */
   onLog?(text: string): void;
   onFailure?(key: string): void;
-  onSuccess?(): void;
+  onSuccess?(kind?: SuccessfulOperation): void;
   /** Fake clock for tests. */
   now?: () => number;
 }
@@ -194,11 +195,11 @@ export function runCodexTask(task: TaskRecord, deps: CodexRunDeps): CodexHooks {
           turnItems.push(item);
           const text = textOf(item);
           if (text) { turnText = text; lastAssistant = parseTurnResult(text)?.text ?? text; const said = narration(lastAssistant); if (said) deps.onActivity?.(said); }
-          if (item.type === 'fileChange' && (item as { status?: unknown }).status === 'completed') deps.onSuccess?.();
+          if (item.type === 'fileChange' && (item as { status?: unknown }).status === 'completed') deps.onSuccess?.('file-write');
           if (item.type === 'commandExecution') {
             const done = item as { command?: unknown; exitCode?: unknown; aggregatedOutput?: unknown };
             if (typeof done.exitCode === 'number' && done.exitCode !== 0 && typeof done.command === 'string') deps.onFailure?.(`command:${done.command}`);
-            else if (done.exitCode === 0) deps.onSuccess?.();
+            else if (done.exitCode === 0) deps.onSuccess?.('command');
             const output = typeof done.aggregatedOutput === 'string' ? done.aggregatedOutput : '';
             deps.onLog?.([typeof done.exitCode === 'number' ? `退出码 ${done.exitCode}` : '', typeof done.command === 'string' && commandMentionsEnvironment(done.command) ? '环境配置内容已隐藏。' : output.trim() ? outputTail(output) : ''].filter(Boolean).join('\n'));
           }

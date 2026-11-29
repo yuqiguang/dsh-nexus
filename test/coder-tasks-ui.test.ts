@@ -49,6 +49,18 @@ test('task addresses and the dispatched id round-trip', () => {
   assert.equal(dispatchedTaskId([{ type: 'text', text: '工作目录不存在' }]), undefined);
 });
 
+test('task details show runtime failures and old behavior evidence without turning them into a successful delivery', async t => {
+  const document = await render(t, coderTaskPanel(async () => detail({ active: false, status: 'completed',
+    diagnostics: { taskId: 'ct-0000abcd', mode: 'standard', stages: [{ name: '模型运行', state: 'failed', detail: '模型凭据已失效' }], next: '检查账号后续接' },
+    quality: { state: 'stale', message: '已有复核属于旧版本', evidence: [{ at: 1, revision: 'a'.repeat(64), kind: 'screenshot',
+      path: '/home/dev/workspace/result.png', note: '旧结果截图', current: false }] } })) as ComponentType<never>,
+    { useTabInfo: () => ({ tab: { contentId: taskAddress('ct-0000abcd'), visible: true } }) });
+  assert.match(document.body.textContent!, /模型运行：失败或受阻；模型凭据已失效/);
+  assert.match(document.body.textContent!, /已有复核属于旧版本/);
+  assert.match(document.body.textContent!, /截图：旧版本或文件已变化/);
+  assert.doesNotMatch(document.querySelector('[aria-label="交付质量"]')!.textContent!, /可以交付/);
+});
+
 test('the desktop task row exposes a channel delivery warning while native approval stays pending', async t => {
   const document = await render(t, coderTaskRow(() => {}, async () => detail({ status: 'waiting-user', statusLabel: '等待用户回答',
     pending: { at: 1, summary: '运行检查' }, channelWarning: '本会话有审批未完整送达微信，请在电脑端处理。' })) as ComponentType<never>,

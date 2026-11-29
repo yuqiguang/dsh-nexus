@@ -1,3 +1,6 @@
+import type { RunEvidence } from './run-evidence.js';
+import type { DiagnosticFixture } from './diagnostics.js';
+import type { TaskQuality } from './quality.js';
 import type { TaskTiming } from './timing.js';
 import type { TaskRetry } from './retry.js';
 import type { BriefSnapshot } from './brief.js';
@@ -106,6 +109,10 @@ export interface TaskResult {
 }
 
 export interface TaskRecord {
+  runEvidence?: RunEvidence;
+  diagnostic?: DiagnosticFixture;
+  qualityReviewRequired?: boolean;
+  quality?: TaskQuality;
   /** Exact native goal at initial dispatch; continuations keep it even if the session now has another goal. */
   nativeGoal?: NativeGoalRef;
   workspace?: string;

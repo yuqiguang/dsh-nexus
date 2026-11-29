@@ -1,3 +1,4 @@
+import { qualityPassed } from './quality.js';
 import { sameChat } from '../channels/protocol.js';
 import { isActive, type TaskRecord } from './types.js';
 
@@ -12,7 +13,7 @@ export function dependencyIds(input: unknown, owner: string, get: (id: string) =
 }
 
 export function dependencyPassed(task: TaskRecord): boolean {
-  return task.status === 'completed' && task.result?.execution === 'completed' && task.result.verification === 'passed'
+  return qualityPassed(task) && task.status === 'completed' && task.result?.execution === 'completed' && task.result.verification === 'passed'
     && task.result.verifyOk === true && (task.permissions?.securityMode === 'full' || task.result.outsideRoots.length === 0);
 }
 

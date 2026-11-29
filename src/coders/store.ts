@@ -1,3 +1,6 @@
+import { runEvidenceSchema } from './run-evidence.js';
+import { diagnosticFixtureSchema } from './diagnostics.js';
+import { qualitySchema } from './quality.js';
 import { advanceTiming, initialTiming, TIMING_PHASES } from './timing.js';
 import { REVIEW_FAILURES, REVIEW_ERROR_CODES } from './review.js';
 import { briefSnapshotSchema } from './brief.js';
@@ -40,6 +43,8 @@ const resultSchema = z.object({
 });
 
 export const taskSchema: ZodType<TaskRecord> = z.object({
+  runEvidence: runEvidenceSchema.optional(), diagnostic: diagnosticFixtureSchema.optional(),
+  qualityReviewRequired: z.boolean().optional(), quality: qualitySchema.optional(),
   nativeGoal: nativeGoalRefSchema.optional(),
   startRevision: revisionSchema.optional(),
   workspace: z.string().optional(),
@@ -152,6 +157,11 @@ export class CoderStore {
   /** Linking UI placement must not change the task's last execution timestamp. */
   async linkNotice(id: string, notice: NonNullable<TaskRecord['completionNotice']>): Promise<void> {
     await this.tasks.update(id, current => current.completionNotice ? current : { ...current, completionNotice: notice });
+  }
+
+  /** Quality annotations do not change the executed result or invalidate feedback on identical acceptance evidence. */
+  recordQuality(id: string, change: (task: TaskRecord) => NonNullable<TaskRecord['quality']>): Promise<TaskRecord> {
+    return this.tasks.update(id, current => ({ ...current, quality: change(current) }));
   }
 
   async auditReview(record: import('./review.js').ReviewAudit): Promise<void> {

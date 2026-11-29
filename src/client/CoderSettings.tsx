@@ -87,7 +87,7 @@ function Status({ coder, status }: { coder: CoderKind; status: CoderStatusView }
       : status.waitingForInstall && installed ? '已安装，暂时等待' : installed ? '未就绪' : '未安装'}</span>;
 }
 
-function ToolReadiness({ view, disabled, refresh }: { view: CodersView; disabled: boolean; refresh(): void }) {
+function ToolReadiness({ view, disabled, refresh, openTask }: { view: CodersView; disabled: boolean; refresh(): void; openTask?: (id: string) => void }) {
   const coder = view[view.settings.defaultCoder];
   const prepared = coder.ready && coder.credentialState === 'configured';
   const installing = coder.waitingForInstall === view.settings.defaultCoder;
@@ -102,6 +102,13 @@ function ToolReadiness({ view, disabled, refresh }: { view: CodersView; disabled
       <li>运行配置：{coder.ready ? '检查通过' : coder.problem ?? '请先完成安装与平台配置'}</li>
     </ul>
     <p className="nexus-channel-hint">打开 DSH 项目会话后即可提出编码需求。任务默认写入当前会话工作区；下方可额外限制目录。此处仅检查本机配置，不发起模型任务。</p>
+    <p className="nexus-channel-hint">实际运行：{coder.diagnostics ? `已有任务 ${coder.diagnostics.taskId} 的运行证据，属于该任务当时的环境。` : '尚无任务运行证据。'}配置变化后需要新的实际任务确认。</p>
+    {coder.diagnostics && <details><summary>最近实际运行诊断</summary>
+      <ul>{coder.diagnostics.stages.map(stage => <li key={stage.name}>{stage.name}：{({ passed: '有通过证据', failed: '失败或受阻', waiting: '等待', unknown: '尚未证实', skipped: '未测试' })[stage.state]}；{stage.detail}</li>)}</ul>
+      <p>{coder.diagnostics.next}</p>
+      {openTask && <button type="button" onClick={() => openTask(coder.diagnostics!.taskId)}>查看诊断任务</button>}
+    </details>}
+    <p className="nexus-channel-hint">需要实际测试时，在 DSH 项目会话中要求“运行编码工具诊断”；会在工作区创建小型样例并运行所选工具，按实际调用计量。</p>
     <button type="button" disabled={disabled} onClick={refresh}>重新检查</button>
   </article>;
 }
@@ -250,7 +257,7 @@ export function CoderSettings({ api = coderApi, navigation, close }: { api?: Cod
     </>;
   return <section className="nexus-channel-settings" aria-label="编码工具">
     <h2>编码工具</h2>
-    <ToolReadiness view={view} disabled={busy || dirty} refresh={() => void action('refresh')} />
+    <ToolReadiness view={view} disabled={busy || dirty} refresh={() => void action('refresh')} openTask={navigation?.()?.openTask ? id => { navigation?.()?.openTask(id); close?.(); } : undefined} />
     <p>把编码任务派给本机的 Codex、Claude Code 或 Gemini CLI。Nexus 可以安装托管版本，也可以使用系统已有安装。密钥保存在本机，页面只显示配置状态。</p>
     {(error || readError) && <p role="alert" className="nexus-channel-error">{error || readError}</p>}
     <p className="nexus-channel-hint">三个工具共用托管安装目录，一次安装一个工具。npm 会保留已完成的其他工具；未完成的安装需分别重试。</p>

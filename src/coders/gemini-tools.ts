@@ -1,3 +1,4 @@
+import type { SuccessfulOperation } from './run-evidence.js';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -42,7 +43,7 @@ export interface GeminiToolsDeps {
   decide(request: CoderRequest, signal: AbortSignal): Promise<CoderDecision>;
   onActivity?(text: string): void;
   onLog?(text: string): void;
-  onSuccess?(): void;
+  onSuccess?(kind?: SuccessfulOperation): void;
   onFailure?(key: string): void;
   onResult?(result: CodexTurnResult | undefined): void;
 }
@@ -107,7 +108,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
       const value = await file.readFile({ encoding: 'utf8', signal: active });
       if (Buffer.byteLength(value) > MAX_FILE_BYTES) throw new Error('文件超过读取上限。');
       deps.onActivity?.(`Gemini 读取：${relative(task.cwd, real) || basename(real)}`);
-      deps.onSuccess?.();
+      deps.onSuccess?.('file-read');
       return value;
     } finally { await file.close(); }
   };
@@ -134,7 +135,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
         offset += result.bytesWritten;
       }
       deps.onActivity?.(`Gemini 写入：${relative(task.cwd, real) || basename(real)}`);
-      deps.onSuccess?.();
+      deps.onSuccess?.('file-write');
     } finally { await file.close(); }
   };
   const execute = async (name: keyof typeof schemas, input: Record<string, any>, active: AbortSignal, order: number): Promise<string> => {
@@ -171,7 +172,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
       if (await canonical(resolve(task.cwd, input.directory ?? '.')) !== directory) throw new Error('命令目录在审核期间发生变化。');
       deps.onActivity?.(`Gemini 命令：${redact(input.command).slice(0, 160)}`);
       const result = await runCommand(input.command, directory, deps.env, active);
-      if (result.ok) deps.onSuccess?.(); else deps.onFailure?.(`command:${input.command}`);
+      if (result.ok) deps.onSuccess?.('command'); else deps.onFailure?.(`command:${input.command}`);
       const output = commandMentionsEnvironment(input.command) ? '环境配置内容已隐藏。' : outputTail(result.output);
       deps.onLog?.(output);
       return `${result.ok ? '命令执行成功' : '命令执行失败'}\n${output}`;

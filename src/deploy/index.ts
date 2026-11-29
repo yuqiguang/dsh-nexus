@@ -1,3 +1,4 @@
+import { qualityPassed, taskQuality } from '../coders/quality.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Context } from '@deepseek-ai/cordis';
@@ -46,6 +47,7 @@ const labels: Record<DeploymentStepName, string> = { build: '本地构建', veri
 
 /** Same acceptance contract as delivery; a finished CLI or an unchecked old task cannot be published. */
 export function sourceProblem(task: TaskRecord, source: CoderTasksService, records = source.list()): string | undefined {
+  if (!qualityPassed(task)) return taskQuality(task).message + '请在所属会话完成复核后再准备发布。';
   if (!dependencyPassed(task)) return '源任务需要执行完成且独立检查通过；失败、未检查或主动跳过验证的任务不能发布。';
   if (!task.result?.revision) return '源任务没有成果版本记录，请先沿最新任务仅复验。';
   if (records.some(next => next.ownerSession === task.ownerSession && (next.replaces ?? next.resumedFrom) === task.id)) return '源任务已有后续执行，请选择最新已验证任务。';

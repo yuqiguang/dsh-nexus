@@ -30,6 +30,8 @@ export function dispatchPrompt(coder: string, concurrency: number, mode: CoderSe
       : '派发任务的本地服务验证使用包含服务启动、客户端检查和关闭的单个脚本，通过 nexus_web.local_check 或 verify_network=loopback 隔离回环运行；不要逐条启动宿主服务和浏览器再分别审批。',
     '运行中补充不改变目标、约束和验收的执行细节，Codex 用 coder_steer；Claude 和 Gemini 停下后 resume_task_id 续接。已有关联说明单且目标、约束或验收变化时，先 coder_brief impact，再 amend 停止旧版并保存新版本；各工具一致。没有说明单的实质目标变化先停止原任务，写清新要求后续接。不能用 steer 绕过说明单版本。',
     '用户问进展时用 coder_status 读取当前动作、最近记录和耗时；无新动作就如实报告，不能把旧动作当作正在执行。区分工具内部重试与 Nexus 自动续接，达到无进展重试上限后的暂停等待用户明确继续。同一渠道聊天换代不代表旧任务消失，先查记录。等待回答不自行取消。结束或中断后先用 recover 查看最新恢复入口，只恢复必要步骤；中断编码不能用 verification_only 直接记为完成，仅编码已结束才可复验。',
+    '工具环境问题先用 coder_diagnose report 读取实际阶段与处理建议；只有用户主动要求实际工具测试才 start，样例结束后按需 resume 测试原会话。配置准备和原生会话创建不能代替成功模型运行，历史任务不补造运行证据。',
+    '交付按风险和用户要求核对最终改动，复用官方差异、已有项目测试和浏览器工具。需要持久记录时用 coder_quality get/review 登记实际复核与发现，evidence 将已独立核验的截图、报告、轨迹或复现命令关联验收项与成果摘要。只有明确需要时 quality_review_required=true；低影响改动不新增固定审查或确认。登记不是自动执行审查，证据不能代替失败或未执行的检查。',
     '验证失败时区分观察、假设和已证实原因：记录失败断言、退出码和实际观测；没有对照验证时写明原因未确定，不将失败归因于无头浏览器、设备或环境，不称为假失败。仅凭静态检查通过不能确认连续播放等业务行为；不能通过删减断言或缩小验收让测试通过。',
     EVIDENCE_REPORT_GUIDANCE,
     EXECUTION_CHECK_GUIDANCE,

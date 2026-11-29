@@ -1,3 +1,4 @@
+import type { SuccessfulOperation } from './run-evidence.js';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { spawnTaskProcess, closeTaskProcess, taskProcessCleaned } from './process.js';
 import { coderPrompt } from './brief.js';
@@ -76,7 +77,7 @@ export interface ClaudeRunDeps {
   /** Detail for the job's own panel only, never the model or the task record: the end of a tool's output. */
   onLog?(text: string): void;
   onFailure?(key: string): void;
-  onSuccess?(): void;
+  onSuccess?(kind?: SuccessfulOperation): void;
 }
 
 /** Load the SDK lazily: the managed copy when a path is given, else the one resolvable from the plugin. A missing SDK fails one task, not the plugin. */
@@ -212,7 +213,7 @@ export function runClaudeTask(task: TaskRecord, deps: ClaudeRunDeps): CoderRun {
             if (block && typeof block === 'object' && 'tool_use_id' in block && typeof block.tool_use_id === 'string') {
               environment = privateCalls.delete(block.tool_use_id);
               const key = calls.get(block.tool_use_id);
-              if (key) { if ('is_error' in block && block.is_error === true) deps.onFailure?.(key); else deps.onSuccess?.(); }
+              if (key) { if ('is_error' in block && block.is_error === true) deps.onFailure?.(key); else { const name = JSON.parse(key)[0]; deps.onSuccess?.(name === 'Bash' ? 'command' : name === 'Read' ? 'file-read' : ['Write', 'Edit'].includes(name) ? 'file-write' : 'other'); } }
               calls.delete(block.tool_use_id);
             }
             const output = claudeToolOutput(block); if (output?.trim()) deps.onLog?.(environment ? '环境配置内容已隐藏。' : outputTail(output)); }

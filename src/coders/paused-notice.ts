@@ -23,6 +23,8 @@ export function pausedNoticeTask(owner: string, events: readonly SessionEvent[],
 export function pausedNoticeRead(exec: Pick<ToolExecution, 'name' | 'arguments'>): boolean {
   if (READ_TOOLS.has(exec.name)) return true;
   const args = exec.arguments as { action?: unknown; command?: unknown } | undefined;
+  if (exec.name === 'coder_diagnose') return args?.action === 'report';
+  if (exec.name === 'coder_quality') return args?.action === 'get';
   if (exec.name === 'coder_brief') return ['get', 'list', 'delivery', 'recover', 'impact'].includes(String(args?.action));
   if (exec.name === 'str_replace_editor') return args?.command === 'view';
   // run_code subcalls traverse the same public pipeline; the outer container cannot authorize its children.

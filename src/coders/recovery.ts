@@ -1,3 +1,4 @@
+import { qualityPassed, taskQuality } from './quality.js';
 import type { CoderBrief } from './brief.js';
 import { briefTasks, criterionEvidence } from './delivery.js';
 import { sameChat } from '../channels/protocol.js';
@@ -35,6 +36,9 @@ export function taskRecovery(task: TaskRecord, records: TaskRecord[], current?: 
     } as const;
     const [title, nextStep] = states[task.status as keyof typeof states];
     return { ...view, title, nextStep };
+  }
+  if (task.status === 'completed' && task.result?.execution === 'completed' && task.result.verification === 'passed' && task.result.verifyOk === true && !qualityPassed(task)) {
+    return { ...view, title: taskQuality(task).message, nextStep: '先在所属会话用 coder_quality 完成最终改动复核或处理已发现问题；成果未改动时保留已有检查。需要修改时沿原任务续接，修改后复验并按新成果复核。' };
   }
   if (dependencyPassed(task)) {
     const uncovered = current && task.brief ? task.brief.acceptance.filter(item => !criterionEvidence(current, records, item.id).checked).map(item => item.id) : [];
@@ -84,7 +88,7 @@ export function recoveryReport(brief: CoderBrief, records: TaskRecord[], forDisp
     const task = tasks.find(task => task.planStep === step.id);
     const dependencies = step.depends_on.map(id => tasks.find(task => task.planStep === id));
     const blockers = task ? taskRecovery(task, records, brief).blockers : [];
-    const state = task && dependencyPassed(task) ? '保留已通过的结果，无需重做' : task && isActive(task) ? '仍在执行或等待，先查看状态' : dependencies.some(task => !task || !dependencyPassed(task))
+    const state = task && task.status === 'completed' && task.result?.verifyOk === true && !qualityPassed(task) ? '保留已有检查，先完成最终改动复核或处理发现；未修改时无需重新验证' : task && dependencyPassed(task) ? '保留已通过的结果，无需重做' : task && isActive(task) ? '仍在执行或等待，先查看状态' : dependencies.some(task => !task || !dependencyPassed(task))
       ? '前置步骤尚未通过，暂不重试' : blockers.length ? blockers.join('；')
       : task?.stopCause === 'user-wait-timeout' ? '等待用户明确续接；先处理上次审批原因，不自动重派'
       : task ? forDisplay ? `可在所属会话中恢复（任务 ${task.id}）` : `可重试：retry_task_id=${task.id}${task.result?.execution === 'completed' ? '；仅需复验时 verification_only=true，沿用计划验证' : ''}` : '可首次派发';

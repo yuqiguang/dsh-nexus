@@ -373,6 +373,21 @@ export function coderTaskPanel(api: TaskApi = taskApi, openSession?: (id: string
           </li>)}</ol> : <p>没有逐条检查记录。</p>}
           {view.result.verifyOutput && <details><summary>验证汇总与原因</summary><pre>{view.result.verifyOutput}</pre></details>}
         </div>}
+        {view.diagnostics && <details className="nexus-coder-panel-result"><summary>实际运行诊断</summary>
+          {view.diagnostics.platform && <p>{view.diagnostics.platform}；权限：{view.diagnostics.mode}</p>}
+          <ul>{view.diagnostics.stages.map(stage => <li key={stage.name}>{stage.name}：{({ passed: '有通过证据', failed: '失败或受阻', waiting: '等待', unknown: '尚未证实', skipped: '未测试' })[stage.state]}；{stage.detail}</li>)}</ul>
+          <p>{view.diagnostics.next}</p>
+        </details>}
+        {view.quality && <section className="nexus-coder-panel-result" aria-label="交付质量">
+          <strong>最终改动复核与行为证据</strong><p>{view.quality.message}</p>
+          {view.quality.review && <><p>{view.quality.review.summary}</p>
+            <ul>{view.quality.review.findings.map((finding, index) => <li key={index}>{finding.resolved ? '已解决' : finding.severity === 'error' ? '待解决' : '建议'}{finding.path ? ` · ${finding.path}` : ''}：{finding.text}</li>)}</ul></>}
+          {!!view.quality.evidence.length && <ul>{view.quality.evidence.map((item, index) => <li key={index}>
+            {({ screenshot: '截图', trace: '轨迹', report: '报告', reproduction: '复现步骤' })[item.kind]}{item.criterion ? ` · ${item.criterion}` : ''}：{item.current ? '检查时版本' : '旧版本或文件已变化'}
+            <p>{item.path ?? item.command}</p><p>{item.note}</p>
+          </li>)}</ul>}
+          <p className="nexus-channel-hint">复核和证据登记在所属会话完成，按当前成果摘要关联；需要新增证据文件时先声明并沿原任务复验。行为通过仍以实际检查为准。</p>
+        </section>}
         <Changes key={`${view.id}:${view.changes?.fingerprint ?? ''}`} view={view} api={options.changesApi ?? taskChangesApi} open={options.openChanges} />
         {view.ownerSession && <ProjectDeployments key={`deploy:${view.id}`} sourceTaskId={view.id} ownerSession={view.ownerSession} api={options.deploymentApi} />}
         {view.goal && <div className="nexus-coder-panel-result">

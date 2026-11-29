@@ -1,0 +1,419 @@
+{
+  "version": "0.2.76",
+  "milestone": "M3 (reduced scope)",
+  "status": "passed",
+  "sourceCommitBeforeChanges": "034dc3a29742c3304db36b3239ace9837a669773",
+  "sourceDirtyWhenTested": true,
+  "sourceSha256": "05e6654ae5cb05bebfa36b411586efc6ab1bf64344b18832fdb47c8716f1ccbc",
+  "sourceFileCount": 376,
+  "sourceHashScope": "sorted git-listed src/, test/, scripts/, locale/, examples/static-ssh/, package.json, package-lock.json, tsconfig.json, cordis.patch.yml; exclude *.md; path+NUL+bytes+NUL",
+  "checkedAt": "2026-11-29T12:55:45.053553+00:00",
+  "platform": "linux",
+  "primaryHost": "0.2.2-rc.5",
+  "frozenCompatibilitySnapshot": {
+    "path": "/tmp/nexus-dsh-compat-rRIQGd/source",
+    "sha256": "33ec4b3d74d3b57f4ec9b4522b54e6515d7888c41d67406df54863dd79b58216",
+    "createdAt": "2026-11-29T12:38:55.800Z",
+    "codeSha256": "05e6654ae5cb05bebfa36b411586efc6ab1bf64344b18832fdb47c8716f1ccbc",
+    "codeSha256MatchesRoot": true,
+    "scope": "compatibility runner snapshot includes Markdown and prior validation files; final documentation and this report are updated afterward. Host dependency pinning happens in the isolated host copy."
+  },
+  "hosts": [
+    {
+      "version": "0.2.2-rc.5",
+      "node": "v24.11.1",
+      "libraries": {
+        "@deepseek-ai/cordis": "4.1.0",
+        "react": "18.3.1",
+        "react-dom": "18.3.1",
+        "zod": "4.6.6"
+      },
+      "check": "passed",
+      "build": "passed",
+      "tests": {
+        "tests": 958,
+        "pass": 958,
+        "fail": 0,
+        "skipped": 0
+      },
+      "entries": {
+        "count": 4,
+        "status": "passed"
+      },
+      "smoke": {
+        "passed": true,
+        "phases": 26,
+        "checks": 339,
+        "peakRssMiB": 576,
+        "minimumAvailableMiB": 1272,
+        "report": "/home/yqg/project/dsh-nexus/.nexus/smoke/latest.json",
+        "reportSha256": "6f819b38e5da08db278170bef14db495235af98db0f0db4cb67ff6c910d13204",
+        "evidence": "/home/yqg/project/dsh-nexus/.nexus/smoke/run-9zdZLT",
+        "stages": [
+          {
+            "phase": 1,
+            "passed": true,
+            "checks": 14
+          },
+          {
+            "phase": 2,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 3,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 4,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 5,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 6,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 7,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 8,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 9,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 10,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 11,
+            "passed": true,
+            "checks": 12
+          },
+          {
+            "phase": 12,
+            "passed": true,
+            "checks": 50
+          },
+          {
+            "phase": 13,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 14,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 15,
+            "passed": true,
+            "checks": 7
+          },
+          {
+            "phase": 16,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 17,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 18,
+            "passed": true,
+            "checks": 13
+          },
+          {
+            "phase": 19,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 20,
+            "passed": true,
+            "checks": 8
+          },
+          {
+            "phase": 21,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 23,
+            "passed": true,
+            "checks": 2
+          },
+          {
+            "phase": 24,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 25,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 26,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 27,
+            "passed": true,
+            "checks": 21
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.2.3-alpha.3",
+      "node": "v24.22.3",
+      "libraries": {
+        "@deepseek-ai/cordis": "4.2.0-alpha.2",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "zod": "4.6.6"
+      },
+      "check": "passed",
+      "build": "passed",
+      "tests": {
+        "tests": 958,
+        "pass": 958,
+        "fail": 0,
+        "skipped": 0
+      },
+      "entries": {
+        "count": 4,
+        "status": "passed"
+      },
+      "smoke": {
+        "passed": true,
+        "phases": 26,
+        "checks": 339,
+        "peakRssMiB": 576,
+        "minimumAvailableMiB": 1596,
+        "report": "/tmp/nexus-dsh-compat-rRIQGd/0.2.3-alpha.3/.nexus/smoke/latest.json",
+        "reportSha256": "a324728b9bdfbd26767e40d341c1aab8803683c398bd38cc9d00b27c51444e34",
+        "evidence": "/tmp/nexus-dsh-compat-rRIQGd/0.2.3-alpha.3/.nexus/smoke/run-aG0E6Q",
+        "stages": [
+          {
+            "phase": 1,
+            "passed": true,
+            "checks": 14
+          },
+          {
+            "phase": 2,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 3,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 4,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 5,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 6,
+            "passed": true,
+            "checks": 9
+          },
+          {
+            "phase": 7,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 8,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 9,
+            "passed": true,
+            "checks": 21
+          },
+          {
+            "phase": 10,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 11,
+            "passed": true,
+            "checks": 12
+          },
+          {
+            "phase": 12,
+            "passed": true,
+            "checks": 50
+          },
+          {
+            "phase": 13,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 14,
+            "passed": true,
+            "checks": 16
+          },
+          {
+            "phase": 15,
+            "passed": true,
+            "checks": 7
+          },
+          {
+            "phase": 16,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 17,
+            "passed": true,
+            "checks": 15
+          },
+          {
+            "phase": 18,
+            "passed": true,
+            "checks": 13
+          },
+          {
+            "phase": 19,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 20,
+            "passed": true,
+            "checks": 8
+          },
+          {
+            "phase": 21,
+            "passed": true,
+            "checks": 24
+          },
+          {
+            "phase": 23,
+            "passed": true,
+            "checks": 2
+          },
+          {
+            "phase": 24,
+            "passed": true,
+            "checks": 6
+          },
+          {
+            "phase": 25,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 26,
+            "passed": true,
+            "checks": 4
+          },
+          {
+            "phase": 27,
+            "passed": true,
+            "checks": 21
+          }
+        ]
+      }
+    }
+  ],
+  "scriptTests": {
+    "tests": 10,
+    "pass": 10,
+    "fail": 0
+  },
+  "diagnosticSample": {
+    "adapter": "claude",
+    "permissionMode": "standard",
+    "model": "local scripted Agent SDK query fixture",
+    "commands": "actual Node subprocess and host independent verification",
+    "nativeChecks": [
+      "public coder_diagnose to coder_task execution",
+      "fixed input and assertions",
+      "successful file and command events",
+      "same coder session continuation",
+      "version-bound final review",
+      "verified report file and command",
+      "native storage reopen"
+    ]
+  },
+  "verifiedRegressions": [
+    "modified diagnostic input or assertion script cannot pass",
+    "files without this-run successful coder operations cannot pass",
+    "provider failure is separate from session allocation",
+    "verification-only tasks do not claim model execution",
+    "required review and unresolved errors prevent delivery and deployment",
+    "omitting an unresolved finding does not clear it",
+    "review and evidence reject changed revisions, unchecked files and unexecuted commands",
+    "verification-only recovery preserves earlier review scope",
+    "quality annotations preserve acceptance feedback on identical results",
+    "existing source routing, task recovery and SSH deployment regression"
+  ],
+  "geminiNativeProtocol": {
+    "cli": "0.71.1",
+    "entry": "/usr/lib/node_modules/@google/gemini-cli/bundle/gemini.js",
+    "enabledOnBothHosts": true,
+    "provider": "official local fake-provider fixture; no real model account"
+  },
+  "scope": [
+    "actual DSH hosts in isolated profiles",
+    "local model and channel fixtures",
+    "real local Node commands in the diagnostic sample",
+    "actual OpenSSH clients and loopback SSH/HTTP application for deployment regression",
+    "JSDOM UI regression"
+  ],
+  "notVerified": [
+    "real model accounts for Codex, Claude or Gemini",
+    "live phone or channel accounts",
+    "production deployment servers",
+    "actual database migration or recovery",
+    "desktop visual acceptance",
+    "Windows/macOS diagnostic or deployment acceptance"
+  ],
+  "deferred": [
+    "full mobile application; reuse existing channel interaction and DSH Web",
+    "full platform diagnostics matrix",
+    "M4 usage/budget and deployment templates"
+  ],
+  "logs": {
+    "primaryCheck": "/tmp/nexus-m3-final-check.log",
+    "primaryBuild": "/tmp/nexus-m3-final-build.log",
+    "primaryTests": "/tmp/nexus-m3-primary-tests.log",
+    "primaryEntries": "/tmp/nexus-m3-primary-entries.log",
+    "primaryNative": "/tmp/nexus-m3-primary-native.log",
+    "scripts": "/tmp/nexus-m3-script-tests.log",
+    "compatibility": "/tmp/nexus-dsh-compat-rRIQGd/report.json",
+    "alphaSummary": "/tmp/nexus-m3-alpha-compat.log"
+  }
+}

@@ -1,3 +1,4 @@
+import { qualityPassed, qualityText } from './quality.js';
 import { createHash } from 'node:crypto';
 import { sameChat } from '../channels/protocol.js';
 import type { CoderBrief } from './brief.js';
@@ -65,12 +66,13 @@ export function deliveryReport(brief: CoderBrief, records: TaskRecord[]): string
   const active = tasks.some(isActive);
   const checksPassed = checked === brief.acceptance.length;
   const executionPassed = !active && tasks.every(dependencyPassed);
+  const qualityOk = tasks.every(qualityPassed);
   const complete = checksPassed && executionPassed && rejected === 0 && (!brief.requireUserReview || accepted === brief.acceptance.length);
   const status = complete ? accepted === brief.acceptance.length ? '自动检查与人工验收均通过，可以交付' : '自动检查通过，可以交付'
     : active ? '仍有任务未结束' : rejected ? '用户反馈未满足，需继续处理' : !checksPassed ? '尚未完成全部检查'
-      : !executionPassed ? '任务执行或依赖尚未全部通过' : '自动检查通过，等待用户要求的人工验收';
+      : !qualityOk ? '最终改动复核尚未通过' : !executionPassed ? '任务执行或依赖尚未全部通过' : '自动检查通过，等待用户要求的人工验收';
   return [`目标交付 ${brief.id} v${brief.revision}：${status}`,
-    `目标：${brief.objective}`, `自动检查通过 ${checked}/${brief.acceptance.length}，人工验收${brief.requireUserReview ? '必需' : '可选'}，用户已确认 ${accepted}/${brief.acceptance.length}`, ...lines,
+    `目标：${brief.objective}`, ...tasks.filter(task => task.qualityReviewRequired || task.quality).map(qualityText), `自动检查通过 ${checked}/${brief.acceptance.length}，人工验收${brief.requireUserReview ? '必需' : '可选'}，用户已确认 ${accepted}/${brief.acceptance.length}`, ...lines,
     ...tasks.flatMap(task => (task.result?.artifactChecks ?? []).filter(check => !check.ok).map(check => `声明文件未通过：${check.path}；${check.detail}`)),
     ...(artifacts.length ? [`已核验声明文件 ${artifacts.length} 个（存在性与内容身份；语义见对应检查）：`, ...artifacts.slice(0, 100).map(path => `- ${path}`)] : []),
     `改动文件共 ${files.length} 个：项目文件 ${changes.project.length}，依赖 ${changes.dependencies.length}，测试/缓存产物 ${changes.generated.length}；审计路径完整保留。`, ...changes.project.slice(0, 100).map(file => `- ${file}`), ...(changes.project.length > 100 ? ['其余项目文件请查看对应任务结果。'] : []),

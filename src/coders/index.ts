@@ -1,3 +1,7 @@
+import { CoderDiagnostics, diagnosticIntegrity } from './diagnostics.js';
+import { taskDiagnostics, type RunEvidence, type SuccessfulOperation, type TaskDiagnostics } from './run-evidence.js';
+import { installCoderQuality, taskQuality, qualityText, type QualityView } from './quality.js';
+import type { CoderTasksService } from './service.js';
 import type { ChannelWork } from '../channels/work.js';
 import { projectPipEvidence } from './python-install.js';
 import { readonlyReview } from './readonly-review.js';
@@ -16,7 +20,7 @@ import { coderConcurrency, type CoderSecurityMode } from './settings.js';
 import { taskProcessArgv } from './process.js';
 import { ActiveBudget } from './budget.js';
 import { RetryProgressGuard, type RETRY_PROGRESS_LIMITS } from './retry-progress.js';
-import { failureLabel, resumeTransient, retryText, type CoderRun, type RetryNotice, type TaskRetry, type waitForRetry } from './retry.js';
+import { failureLabel, resumeTransient, retryText, type CoderRun, type CoderOutcome, type RetryNotice, type TaskRetry, type waitForRetry } from './retry.js';
 import { assertNoActiveDependents, assertRetry, recoveryReport, taskRecovery, type TaskRecoveryView } from './recovery.js';
 import { proseVerify, resolvePlanStep } from './plan.js';
 import { unlistedCheckCommands, acceptanceChecksParameter, resolveAcceptanceChecks } from './acceptance-checks.js';
@@ -123,6 +127,8 @@ export interface CodersConfig {
 
 /** What the task panel shows: the task record, rendered for reading, and the coder's own log of the same span. */
 export interface TaskDetailView {
+  diagnostics?: TaskDiagnostics;
+  quality?: QualityView;
   controls?: TaskControlsView;
   actionReceipts?: TaskActionReceipt[];
   nativeGoal?: NativeGoalState & { atDispatch?: TaskRecord['nativeGoal']; relationship: ReturnType<typeof goalRelationship> };
@@ -274,6 +280,7 @@ export function taskReport(task: TaskRecord, outcome: JobOutcome, verify: Awaite
     ...(verify.artifactChecks?.length ? [`声明文件检查 ${verify.artifactChecks.filter(check => check.ok).length}/${verify.artifactChecks.length}；文件存在与摘要不代替内容、复现和业务效果检查。`,
       ...verify.artifactChecks.filter(check => !check.ok).map(check => `${check.path}：${check.detail}`)] : []),
     ...(verify.preflightCheck ? [`执行前环境预检 ${verify.preflightCheck.command}：${verify.preflightCheck.ok ? '通过' : verify.preflightCheck.executed ? '失败' : '未执行'}；${clip(verify.preflightCheck.output, 1200)}`] : []),
+    ...(task.qualityReviewRequired || task.quality ? [qualityText(task)] : []),
     task.verificationOnly ? '本轮执行方式：' : `${CODER_NAMES[task.coder]} 的结果（编码工具自述）：`,
     clip(outcome.result?.trim() || '（没有文本结果）', 4000),
     '',
@@ -380,9 +387,13 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
   };
   const taskControls = new TaskControls(ctx, store, { signal: shutdown.signal, channelWork: config.channelWork,
     brief: currentBriefOf, scope: scopeFor, steer: task => !!liveOf.get(task.id)?.steer });
-  ctx.provide?.('nexusCoderTasks', { list: () => store.list(), get: (id: string) => store.get(id), scope: scopeFor,
+  const tasksService: CoderTasksService = { list: () => store.list(), get: (id: string) => store.get(id), scope: scopeFor,
     brief: currentBriefOf, controls: (task: TaskRecord, goal: NativeGoalState) => taskControls.view(task, goal),
-    action: taskControls.handle.bind(taskControls), withProject: workspaceAccess.withProject.bind(workspaceAccess) });
+    action: taskControls.handle.bind(taskControls), withProject: workspaceAccess.withProject.bind(workspaceAccess) };
+  ctx.provide?.('nexusCoderTasks', tasksService);
+  const diagnostics = new CoderDiagnostics(ctx, store, tasksService);
+  diagnostics.install();
+  installCoderQuality(ctx, store, tasksService);
   const nativeActivity = (task: TaskRecord) => {
     try { if (isActive(task) && task.jobId && typeof ctx.jobs.get === 'function') return ctx.jobs.get(task.jobId as Parameters<typeof ctx.jobs.get>[0], task.ownerSession as SessionId).progress ?? currentActivity(task); }
     catch { /* The saved status remains readable when the native job is no longer available. */ }
@@ -703,6 +714,10 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
       + `任务：${oneLine(task.description, 300)}\n`, { channel: 'log' });
     let failure: { key: string; count: number } | undefined;
     let currentSessionId = task.coderSessionId;
+    const launch = effective[task.coder];
+    const runEvidence: RunEvidence = { version: 1, platform: process.platform, arch: process.arch, node: process.version,
+      ...(launch && !('error' in launch) ? { source: launch.source, ...('toolVersion' in launch && launch.toolVersion ? { toolVersion: launch.toolVersion as string } : {}) } : {}),
+      sessionObserved: false, resumedSessionObserved: false, operations: { command: 0, 'file-read': 0, 'file-write': 0, other: 0 } };
     let writes = Promise.resolve();
     let retryState: TaskRetry | undefined;
     const retryProgress = new RetryProgressGuard(event => {
@@ -735,8 +750,10 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         try { return await decide(task.id, request, signal); } finally { resume(); }
       },
       onSession: (coderSessionId: string) => {
+        runEvidence.sessionObserved = true;
+        if (currentSessionId && currentSessionId === coderSessionId) runEvidence.resumedSessionObserved = true;
         currentSessionId = coderSessionId;
-        void persist(() => store.update(task.id, () => ({ coderSessionId })));
+        void persist(() => store.update(task.id, () => ({ coderSessionId, runEvidence: structuredClone(runEvidence) })));
       },
       onRetry: (notice: RetryNotice | undefined) => {
         if (runSignal.aborted) return;
@@ -751,7 +768,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         failure = { key, count: failure?.key === key ? failure.count + 1 : 1 };
         if (failure.count >= (task.permissions?.maxRepeatedDenials ?? 3)) stopOf.get(task.id)?.('同一工具操作连续失败三次且没有成功操作，已暂停；请调整后续接。');
       },
-      onSuccess: () => { failure = undefined; retryProgress.progress(); },
+      onSuccess: (kind: SuccessfulOperation = 'other') => { runEvidence.operations[kind]++; void persist(() => store.update(task.id, () => ({ runEvidence: structuredClone(runEvidence) }))); failure = undefined; retryProgress.progress(); },
     };
     /** The coder stopped: keep its last steps, drop what it was doing. */
     const settle = (current: TaskRecord): Partial<TaskRecord> => {
@@ -763,6 +780,8 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     const gemini = effective.gemini && !('error' in effective.gemini) ? effective.gemini : undefined;
     const executionEnv = (task.coder === 'codex' ? codex : task.coder === 'gemini' ? gemini : claude)?.env ?? process.env;
     const authorizeCheck = async (argv: string[], command: string): Promise<string[]> => {
+      await diagnosticIntegrity(task, runSignal);
+      if (task.diagnostic && !task.verificationOnly && (!runEvidence.operations.command || !runEvidence.operations['file-write'])) throw new Error('诊断尚无本轮文件写入和命令成功操作证据，检查未执行。');
       const windows = process.platform === 'win32';
       // Explicit offline/loopback verification retains its requested confinement, even in full mode.
       if (task.permissions?.securityMode === 'full' && task.verifyNetwork === 'ask') {
@@ -799,8 +818,8 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     let preflightCheck: NonNullable<TaskRecord['result']>['preflightCheck'];
     let runner: CoderRun | undefined;
     let research: ResearchBridge | undefined;
-    const hooks: JobHooks = {
-      done: (async (): Promise<JobOutcome> => {
+    const hooks: CoderRun = {
+      done: (async (): Promise<CoderOutcome> => {
         try {
           if (task.verificationOnly) {
             runSignal.throwIfAborted();
@@ -886,7 +905,9 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
       if (preflightCheck) Object.assign(verify, { preflightCheck });
       const failed = outcome.status === 'failed' || verify.verifyOk === false || task.permissions?.securityMode !== 'full' && verify.outsideRoots.length > 0;
       const status: TaskRecord['status'] = stopped ? 'interrupted' : outcome.status === 'killed' ? 'cancelled' : failed ? 'failed' : 'completed';
-      await store.update(task.id, current => ({ ...settle(current), status, result: { summary: outcome.result?.trim() ?? '',
+      if (outcome.providerFailure) runEvidence.providerFailure = outcome.providerFailure.kind;
+      if (task.diagnostic && outcome.status === 'completed' && !runSignal.aborted) await diagnosticIntegrity(task, runSignal);
+      await store.update(task.id, current => ({ ...settle(current), status, runEvidence, result: { summary: outcome.result?.trim() ?? '',
         execution: outcome.status === 'completed' ? 'completed' : outcome.status === 'failed' ? 'failed' : 'stopped',
         verification: verify.verifyOk === undefined || verify.verifyExecuted === false ? 'not-run' : verify.verifyOk ? 'passed' : 'failed',
         ...(preflightCheck ? { preflightCheck } : {}),
@@ -905,7 +926,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         ...(stopped || detail ? { detail: stopped ?? detail } : {}), result: stopped ? `${stopped}\n${report}` : report } satisfies JobOutcome;
     }).catch(async (error: unknown): Promise<JobOutcome> => {
       const message = (error as Error)?.message ?? String(error);
-      await store.update(task.id, current => ({ ...settle(current), status: 'failed', result: { summary: '', changedFiles: [], outsideRoots: [], detail: message } })).catch(() => {});
+      await store.update(task.id, current => ({ ...settle(current), status: 'failed', runEvidence, result: { summary: '', changedFiles: [], outsideRoots: [], detail: message } })).catch(() => {});
       return { status: 'failed', detail: message, result: `编码任务 ${task.id} 失败：${message}` };
     }).finally(() => { retryProgress.close(); budget.close(); budgets.delete(task.id); stopOf.delete(task.id); rejectionCounts.delete(task.id); projectRulesOf.delete(task.id); rootsOf.delete(task.id); reviewEnvs.delete(task.id); baselineOf.delete(task.id); liveOf.delete(task.id);
  });
@@ -978,6 +999,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
       brief_revision: { type: 'integer', description: '说明单当前版本，关联时必填，防止按过期目标执行。' },
       acceptance_ids: { type: 'array', items: { type: 'string' }, description: '本任务负责的说明单验收项 ID，例如 a1、a2，关联时必填。' },
       acceptance_checks: acceptanceChecksParameter,
+      quality_review_required: { type: 'boolean', description: '仅用户或任务风险明确需要最终改动复核时设为 true；默认不增加此条件。复核由主助手按当前成果调用 coder_quality 登记，不能用登记替代实际审查。续接同版本保留该要求。' },
       outputs: { type: 'array', items: { type: 'string' }, description: '声明预期交付文件（最多 100 个，相对任务 cwd）；结束后核验存在性和内容身份。续接保留既有声明；不会凭文件名自动发送文件。' },
       depends_on: { type: 'array', items: { type: 'string' }, description: '前置任务 ID 列表（最多 10 个，必须已派发且属于同一聊天会话，含该会话更早的各代）。全部执行成功且独立验证通过才启动；失败、取消、中断或未验证都会阻止本任务。等待依赖不占执行名额。续接默认沿用原依赖；修复前置任务后须填新的任务 ID。' },
       verification_only: { type: 'boolean', description: '仅对已完成编码的原任务重新运行监工独立验证，不启动编码工具。须带 retry_task_id 或 resume_task_id；核实 verify_cwd，并用 verify_commands 登记所有需要的检查。原权限、工作区和审批边界不变。' },
@@ -1109,7 +1131,10 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         if (brief) { await briefs.bindDirectory(brief.id, exec.agent.id, brief.revision, cwd); brief = { ...brief, cwd: briefs.get(brief.id, exec.agent.id).cwd }; }
         const nativeGoal = previous ? previous.nativeGoal : goalRef(liveNativeGoal(ctx, exec.agent));
         const actionRequestId = humanTaskActionRequestId(exec.agent.id, previous?.id);
-        const task: TaskRecord = { id: taskId, workspace: scope.workspace, ...(actionRequestId ? { actionRequestId } : {}), ...(nativeGoal ? { nativeGoal } : {}), ...(args.verification_only ? { verificationOnly: true } : {}), ...(planned ? { planStep: planned.step.id } : {}), ...(brief ? { brief } : {}), ...(dependsOn.length ? { dependsOn } : {}), coder, description, ...(continuation ? { continuation } : {}), ...(preflight ? { preflight } : {}), cwd, permissions,
+        const diagnostic = diagnostics.fixture(exec.callId) ?? previous?.diagnostic;
+        const qualityReviewRequired = (!previous?.brief || sameVersion ? previous?.qualityReviewRequired : false) || args.quality_review_required === true;
+        const task: TaskRecord = { ...(diagnostic ? { diagnostic } : {}), ...(qualityReviewRequired ? { qualityReviewRequired: true } : {}),
+          ...(previous?.quality ? { quality: previous.quality } : {}), id: taskId, workspace: scope.workspace, ...(actionRequestId ? { actionRequestId } : {}), ...(nativeGoal ? { nativeGoal } : {}), ...(args.verification_only ? { verificationOnly: true } : {}), ...(planned ? { planStep: planned.step.id } : {}), ...(brief ? { brief } : {}), ...(dependsOn.length ? { dependsOn } : {}), coder, description, ...(continuation ? { continuation } : {}), ...(preflight ? { preflight } : {}), cwd, permissions,
           ...(outputs.length ? { outputs } : {}), ...(acceptanceChecks?.length ? { acceptanceChecks } : {}),
           ...(verify || preflight ? { ...(verify ? { verify } : {}), ...(verifyCommands?.length ? { verifyCommands } : {}), verifyCwd, verifyNetwork } : {}), status: 'queued', ownerSession: exec.agent.id, createdAt: now, updatedAt: now,
           ...(previous ? { resumedFrom: previous.id, ...(previous.coderSessionId ? { coderSessionId: previous.coderSessionId } : {}), ...(args.retry_task_id ? { replaces: previous.id } : {}) } : {}), escalations: 0, decisions: [] };
@@ -1325,6 +1350,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         ...(task.startRevision ? { startRevision: task.startRevision } : {}), changes: await taskChanges(ctx, task, shutdown.signal),
         project: projectView(task.ownerSession, taskControls.workspace(task), nativeGoal) } : {}),
       ...(task.status === 'waiting-user' ? { channelWarning: config.notifier?.interactionWarning?.(task.ownerSession) } : {}),
+      ...(brief === true ? {} : { diagnostics: taskDiagnostics(task), quality: taskQuality(task) }),
       id: task.id, ownerSession: task.ownerSession, ...(goal ? { goal } : {}), coder: task.coder, coderName: CODER_NAMES[task.coder], status: task.status, statusLabel: taskStatusLabel(task), active: isActive(task),
       ...(brief === true ? {} : { recovery: taskRecovery(task, store.list(), currentBrief) }),
       description: task.description, ...(task.brief ? { brief: task.brief } : {}), ...(task.planStep ? { planStep: task.planStep } : {}), cwd: task.cwd, ...(task.permissions ? { permissionDescription: permissionSummary(task.permissions) } : {}), ...(task.stopReason ? { stopReason: task.stopReason } : {}), createdAt: task.createdAt, updatedAt: task.updatedAt,
