@@ -2,7 +2,7 @@
 
 本仓库是公开源码目录。产品名为 **Nexus 个人编码助理 / Nexus for DSH**，GitHub 仓库为 `yuqiguang/dsh-nexus`，npm 包标识为 `dsh-nexus`。旧包 `nexus-next` 的迁移方式见 [RENAME.md](RENAME.md)。组件 ID 和数据存储标识保持不变。
 
-公开发行包从 0.2.41 起提供 npm 和 GitHub Release 两种分发方式。**0.2.74 按发布要求仅更新 GitHub Release 与固定安装入口，暂不发布 npm，也不移动 npm dist-tag。** 后续是否发布 npm 由该次发布要求决定。`publishConfig` 固定 npm 官方源、公开访问和正式版 `latest` 标签；只从经过检查的公开源码目录发布。私有开发目录继续保留 `private: true`，不从那里发布 npm 包。
+公开发行包从 0.2.41 起提供 npm 和 GitHub Release 两种分发方式。**0.2.76 同步发布到 GitHub Release、固定安装入口和 npm，npm 的 `latest` 与 `next` 指向同一版本。** 后续发布渠道由该次发布要求决定。`publishConfig` 固定 npm 官方源、公开访问和正式版 `latest` 标签；只从经过检查的公开源码目录发布。私有开发目录继续保留 `private: true`，不从那里发布 npm 包。
 
 ## 验证和打包
 
@@ -57,7 +57,7 @@ npm dist-tag ls dsh-nexus --registry=https://registry.npmjs.org/
 
 发行标签：从 0.2.51 起正式发布，`latest` 指向当前正式版，推荐用户填写 `dsh-nexus` 安装。为兼容此前使用 `dsh-nexus@next` 的用户，本次同步将 `next` 指向同一版本；未来若提供预览版，使用 `next` 且不移动 `latest`。历史实验版不改标识。
 
-npm 发布成功后核对版本、`next` 与 `latest` 标签、registry 的 integrity，并下载 npm tarball 比对本地 SHA256。再发布包含同一安装包的 GitHub Release，等待固定入口工作流完成并验证下载。npm 已发布版本不可覆盖；若 GitHub 后续步骤失败，保留 npm 版本并补完 GitHub 发布，不重复改包。插件内更新仍依赖 GitHub 版本附件与固定入口，发布 npm 本身不会更新插件的更新源。
+使用标签发布工作流时，先等待 GitHub Release 与固定入口发布成功，下载版本附件并验证 SHA256，再将这份 `.tgz` 原样发布到 npm。手动发布也可先发布 npm，再将同一安装包上传到 GitHub。核对 npm 版本、`next` 与 `latest` 标签、registry 的 integrity，并下载 npm tarball，比对版本附件与固定入口的 SHA256。npm 已发布版本不可覆盖；后续渠道失败时保留已发布版本并补完剩余渠道，不重复改包。插件内更新仍依赖 GitHub 版本附件与固定入口，发布 npm 本身不会更新插件的更新源。
 
 ## GitHub Release
 
