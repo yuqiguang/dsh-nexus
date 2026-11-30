@@ -63,6 +63,8 @@ npm dist-tag ls dsh-nexus --registry=https://registry.npmjs.org/
 
 推送与 `package.json` 版本一致的 `v<版本>` 标签后，**Publish GitHub release** 工作流会串行运行类型、构建、全量回归及原生集成检查，发布检查过的 `dist/plugin.tgz` 和 SHA256 校验文件，再显式启动固定入口工作流。使用仓库内置权限，不发布 npm。工作流失败时先处理失败阶段；已存在的版本 Release 不会被覆盖。以下为手动发布方式。
 
+验证工作流固定使用已验收的 Ubuntu 24.04，避免 `ubuntu-latest` 升级宿主后改变原生沙箱行为。发行标签已存在、Release 尚未创建时，可在修复工作流后通过 **Run workflow** 输入原版本标签重试：工作流读取该标签的源码，重新验证其干净构建身份并发布，保留版本标签指向不变。
+
 1. 审阅并推送公开源码提交；从实际用于打包的源码提交创建 `v0.2.51` 标签。
 2. 创建 Release，标题使用 `Nexus 0.2.51`，不勾选预发布选项，并设为最新版本。说明使用 CHANGELOG 中对应版本的内容。
 3. **先上传** `dsh-nexus-0.2.51.tgz` 和 `SHA256SUMS`，再发布 Release。校验文件必须包含该安装包的 SHA256。

@@ -2,6 +2,12 @@ name: Publish GitHub release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing version tag to verify and publish (for example v0.2.77)
+        required: true
+        type: string
 permissions:
   contents: write
   actions: write
@@ -10,11 +16,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # The native sandbox baseline uses Ubuntu 24.04's bubblewrap; ubuntu-latest has moved to 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
+          ref: ${{ inputs.version && format('refs/tags/{0}', inputs.version) || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -43,13 +51,15 @@ jobs:
       - run: npm run smoke
       - name: Prepare the verified package and release notes
         env:
-          NEXUS_RELEASE_TAG: ${{ github.ref_name }}
+          NEXUS_RELEASE_TAG: ${{ inputs.version || github.ref_name }}
         run: |
           node --input-type=module <<'JS'
           import { readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
+          import { execFileSync } from 'node:child_process';
           const manifest = JSON.parse(await readFile('package.json', 'utf8'));
           const build = JSON.parse(await readFile('dist/build-info.json', 'utf8'));
-          if (process.env.NEXUS_RELEASE_TAG !== `v${manifest.version}` || build.dirty !== false || build.commit !== process.env.GITHUB_SHA) {
+          const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+          if (process.env.NEXUS_RELEASE_TAG !== `v${manifest.version}` || build.dirty !== false || build.commit !== sourceCommit) {
             throw new Error('Release tag, source and verified build must match.');
           }
           const changelog = await readFile('CHANGELOG.md', 'utf8');
@@ -66,7 +76,7 @@ jobs:
       - name: Publish package, then update the fixed installation link
         env:
           GH_TOKEN: ${{ github.token }}
-          NEXUS_RELEASE_TAG: ${{ github.ref_name }}
+          NEXUS_RELEASE_TAG: ${{ inputs.version || github.ref_name }}
         run: |
           gh release create "$NEXUS_RELEASE_TAG" --draft --verify-tag --title "Nexus ${NEXUS_RELEASE_TAG#v}" --notes-file release/notes.md release/package/*.tgz release/package/SHA256SUMS
           gh release edit "$NEXUS_RELEASE_TAG" --draft=false --latest
@@ -75,7 +85,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nexus-release-${{ github.ref_name }}
+          name: nexus-release-${{ inputs.version || github.ref_name }}
           path: |
             release/package/*
             .nexus/smoke/latest.json
