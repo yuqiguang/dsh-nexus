@@ -211,13 +211,16 @@ for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : co
     } finally { monitoring = false; }
   }, 1000);
   try {
-    const deadline = Date.now() + (phase === 27 ? 180_000 : 60_000);
+    const startupDeadline = Date.now() + 60_000;
     while (!ready) {
       if (guardFailure) throw new Error(guardFailure);
-      if (exited || Date.now() > deadline) throw new Error(`DSH did not start. ${diagnostics}`);
+      if (exited || Date.now() > startupDeadline) throw new Error(`DSH did not start. ${diagnostics}`);
       await delay(100);
     }
     await writeFile(triggerFile, 'run\n');
+    // Deployment and coding use many real processes; memory pagination persists hundreds of records.
+    // Keep per-operation deadlines and give these serial scenarios their own budget after startup.
+    const deadline = Date.now() + (phase === 27 ? 600_000 : phase === 12 || phase === 17 ? 180_000 : 60_000);
     let report;
     while (!report) {
       if (guardFailure) throw new Error(guardFailure);

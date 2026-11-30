@@ -65,7 +65,14 @@ class FixtureModel extends LlmAdapter {
         yield* this.text(desktop ? '电脑聊天回复留在电脑。' : '部署任务进度已更新。'); return;
       }
       assert.ok(options.tools?.some(tool => tool.name === 'nexus_deploy'));
-      const current = this.script, step = current.step++;
+      const current = this.script, step = current.step;
+      // Approval and job notices can open extra model steps while the requested tool is still pending.
+      // Only advance when this request or its exact tool result is present; malformed results still fail below.
+      const ready = step === 0
+        ? options.messages.findLast(message => message.role === 'user')?.content.some(block => block.type === 'text' && block.text.includes(current.id))
+        : options.messages.some(message => message.role === 'tool' && message.toolCallId === (step === 1 ? current.id : current.id + '-wait'));
+      if (!ready) { yield* this.text('部署任务进度已更新。'); return; }
+      current.step++;
       if (step === 0) yield* this.call(current.id, 'nexus_deploy', current.args);
       else if (step === 1) {
         this.result = JSON.parse(toolText(options, current.id));
@@ -175,7 +182,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       model.result = undefined; model.script = { id: `phone-${randomUUID()}`, step: 0, args: { action: name, source_task_id: task.id, target_id: targetId,
         request_id: randomUUID(), ...(release ? { release_id: id, preview_hash: release.previewHash } : {}) } };
       const before = texts.filter(text => text.startsWith('需要你补充信息')).length;
-      await bridge.receive(inbound(`request-${randomUUID()}`, `手机${name}项目`));
+      await bridge.receive(inbound(`request-${randomUUID()}`, `手机${name}项目 ${model.script.id}`));
       if (name === 'publish') {
         await until(() => texts.filter(text => text.startsWith('需要你补充信息')).length > before, 'native publish confirmation missing', 10_000);
         const prompt = texts.filter(text => text.startsWith('需要你补充信息')).at(-1)!; assert.match(prompt, /发布此预览/);

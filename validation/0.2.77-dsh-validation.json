@@ -1,0 +1,165 @@
+{
+  "version": "0.2.77",
+  "status": "passed",
+  "sourceCommitBeforeChanges": "b22e9cc03d5ff30eb173048b694039d120e26089",
+  "sourceDirtyWhenTested": true,
+  "sourceSha256": "15f19c33d14858bc4bcacd6c4ba30b2165e384dfd62a52023978bbe37b9229ab",
+  "sourceFileCount": 376,
+  "sourceHashScope": "sorted git-listed src/, test/, scripts/, locale/, examples/static-ssh/, package.json, package-lock.json, tsconfig.json, cordis.patch.yml; exclude *.md; path+NUL+bytes+NUL",
+  "checkedAt": "2026-11-30T14:07:40.038132+00:00",
+  "platform": "linux",
+  "node": "v24.22.3",
+  "dsh": "0.2.2-rc.5",
+  "check": "passed",
+  "build": "passed",
+  "tests": {
+    "tests": 958,
+    "pass": 958,
+    "fail": 0,
+    "skipped": 0
+  },
+  "scriptTests": {
+    "tests": 10,
+    "pass": 10,
+    "fail": 0,
+    "skipped": 0
+  },
+  "nativeIntegration": {
+    "passed": true,
+    "phases": 26,
+    "checks": 339,
+    "phaseChecks": [
+      {
+        "phase": 1,
+        "checks": 14
+      },
+      {
+        "phase": 2,
+        "checks": 6
+      },
+      {
+        "phase": 3,
+        "checks": 15
+      },
+      {
+        "phase": 4,
+        "checks": 6
+      },
+      {
+        "phase": 5,
+        "checks": 9
+      },
+      {
+        "phase": 6,
+        "checks": 9
+      },
+      {
+        "phase": 7,
+        "checks": 24
+      },
+      {
+        "phase": 8,
+        "checks": 21
+      },
+      {
+        "phase": 9,
+        "checks": 21
+      },
+      {
+        "phase": 10,
+        "checks": 4
+      },
+      {
+        "phase": 11,
+        "checks": 12
+      },
+      {
+        "phase": 12,
+        "checks": 50
+      },
+      {
+        "phase": 13,
+        "checks": 16
+      },
+      {
+        "phase": 14,
+        "checks": 16
+      },
+      {
+        "phase": 15,
+        "checks": 7
+      },
+      {
+        "phase": 16,
+        "checks": 6
+      },
+      {
+        "phase": 17,
+        "checks": 15
+      },
+      {
+        "phase": 18,
+        "checks": 13
+      },
+      {
+        "phase": 19,
+        "checks": 6
+      },
+      {
+        "phase": 20,
+        "checks": 8
+      },
+      {
+        "phase": 21,
+        "checks": 24
+      },
+      {
+        "phase": 23,
+        "checks": 2
+      },
+      {
+        "phase": 24,
+        "checks": 6
+      },
+      {
+        "phase": 25,
+        "checks": 4
+      },
+      {
+        "phase": 26,
+        "checks": 4
+      },
+      {
+        "phase": 27,
+        "checks": 21
+      }
+    ],
+    "deployment": {
+      "ssh": "loopback ssh2 fixture with real OpenSSH clients",
+      "transferProtocols": [
+        "sftp"
+      ],
+      "http": "local HTTP fixture representing an existing static site",
+      "releases": 2,
+      "rollback": true,
+      "cancelledBuild": true,
+      "nonzeroExit": 7,
+      "lostResult": 255,
+      "resumedWithoutReplay": true,
+      "productionServer": false
+    },
+    "peakRssMiB": 562
+  },
+  "officialGeminiCli": "0.71.1; unmodified official bundle with local fake model responses",
+  "runtimeSource": "unchanged from 0.2.76 source commit b22e9cc03d5ff30eb173048b694039d120e26089; changes are test fixtures, smoke runner and release metadata",
+  "historicalCompatibility": "0.2.76-dsh-validation.json records the unchanged runtime on DSH 0.2.2-rc.5 and 0.2.3-alpha.3; this run validates 0.2.2-rc.5 only",
+  "notTested": [
+    "real model accounts",
+    "real phone accounts",
+    "production servers",
+    "database migration recovery",
+    "desktop visual acceptance",
+    "Windows",
+    "macOS"
+  ]
+}

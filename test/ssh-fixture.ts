@@ -1,6 +1,6 @@
 import ssh2, { type Connection, type SFTPWrapper, type Attributes } from 'ssh2';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import type { Stats } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, stat, lstat, open, chmod, utimes, readdir, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,18 @@ const exec = promisify(execFile);
 const { Server, utils } = ssh2;
 const attributes = (info: Stats): Attributes => ({ mode: info.mode, size: info.size, uid: info.uid, gid: info.gid,
   atime: Math.floor(info.atimeMs / 1000), mtime: Math.floor(info.mtimeMs / 1000) });
+/** `flagsToString` only matches the exact flag sets Node emits, but OpenSSH's scp opens with WRITE|CREAT (no TRUNC). */
+function openMode(flags: number): number | undefined {
+  const { READ, WRITE, APPEND, CREAT, TRUNC, EXCL } = utils.sftp.OPEN_MODE;
+  const read = (flags & READ) !== 0, write = (flags & WRITE) !== 0;
+  if (!read && !write) return undefined;
+  let mode = read && write ? constants.O_RDWR : write ? constants.O_WRONLY : constants.O_RDONLY;
+  if (flags & APPEND) mode |= constants.O_APPEND;
+  if (flags & CREAT) mode |= constants.O_CREAT;
+  if (flags & TRUNC) mode |= constants.O_TRUNC;
+  if (flags & EXCL) mode |= constants.O_EXCL;
+  return mode;
+}
 
 /** Test-only loopback SSH/SFTP. Production code invokes native ssh/scp and never imports this module. */
 export async function sshFixture() {
@@ -43,8 +55,8 @@ export async function sshFixture() {
       void (method === 'STAT' ? stat(checkedPath(path)) : lstat(checkedPath(path))).then(info => stream.attrs(id, attributes(info)), error => fail(id, error));
     });
     stream.on('OPEN', (id: number, path: string, flags: number, attrs: Attributes) => {
-      const mode = utils.sftp.flagsToString(flags);
-      if (!mode) { stream.status(id, 4); return; }
+      const mode = openMode(flags);
+      if (mode === undefined) { stream.status(id, 4); return; }
       void open(checkedPath(path), mode, attrs.mode ?? 0o644).then(file => {
         const ordinal = nextHandle++; files.set(ordinal, file); handles.add(file); uploads.push(path);
         const handle = Buffer.alloc(4); handle.writeUInt32BE(ordinal); stream.handle(id, handle);
@@ -74,7 +86,14 @@ export async function sshFixture() {
     });
     stream.on('EXTENDED', (id: number) => stream.status(id, 8));
     stream.on('error', (error: Error) => errors.push(String(error)));
-    stream.on('end', () => stream.end());
+    // OpenSSH's scp (which uses the sftp subsystem since 9.0) fails the transfer when the channel
+    // closes without an exit status. `SFTPWrapper.end()` only half-closes, and ssh2 offers no
+    // server API for a status on a subsystem channel, so send it on the underlying protocol.
+    stream.on('end', () => {
+      const channel = stream as unknown as { outgoing: { id: number; state: string }; _protocol: { exitStatus(id: number, status: number): void } };
+      if (channel.outgoing.state === 'open') channel._protocol.exitStatus(channel.outgoing.id, 0);
+      stream.end();
+    });
     stream.on('close', () => { for (const file of files.values()) { handles.delete(file); void file.close().catch(() => {}); } files.clear(); });
   };
   const server = new Server({ hostKeys: [await readFile(join(root, 'host'))] }, connection => {

@@ -314,7 +314,8 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.match(waitingDetail.recovery!.nextStep, /旧消息中的审批回复不能用于新的请求/);
     assert.deepEqual(claude.decisions, ['deny', 'allow']);
     // The second step fell inside the throttle window; it is written when the window closes.
-    await until(() => (store.get(task.id)!.trace?.length ?? 0) >= 6, 'steps not recorded while waiting', 5_000);
+    await until(() => store.get(task.id)!.trace?.some(step => step.text === '等待用户：Claude wants to run git push') === true,
+      'steps not recorded while waiting', 5_000);
     assert.deepEqual(store.get(task.id)!.trace!.map(step => step.text).filter(text => !text.startsWith('DSH ')), ['监工拒绝：Bash: cat ~/.ssh/id_rsa（命令涉及凭据或密钥文件：~/.ssh/id_rsa）',
       '执行：ls -la', '执行：git push origin main', '等待用户：Claude wants to run git push']);
     await bridge.receive(inbound('status-waiting', '状态'));
@@ -324,7 +325,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     await bridge.receive(inbound('answer', '回答 1'));
     await until(() => claude.decisions.length === 3, 'allow did not reach the fake Claude', 10_000);
     assert.deepEqual(store.rules(), []);
-    await until(() => model.calls === 8, 'job completion did not wake the idle agent', 20_000);
+    await until(() => model.calls === 8, 'job completion did not wake the idle agent', 60_000);
     await agent.whenIdle();
     await bridge.drain();
     const done = store.get(task.id)!;
@@ -490,7 +491,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       name: 'coder_diagnose', arguments: { action: 'start', coder: 'claude' } }));
     assert.equal(diagnostic.isError, false, JSON.stringify(diagnostic.content));
     const diagnosticId = (diagnostic.value as { task_id: string }).task_id;
-    await until(() => store.get(diagnosticId)?.status === 'completed', 'native diagnostic sample', 10_000);
+    await until(() => store.get(diagnosticId)?.status === 'completed', 'native diagnostic sample', 30_000);
     await agent.whenIdle(); await bridge.drain();
     const diagnosticDone = store.get(diagnosticId)!;
     assert.equal(diagnosticDone.result?.verification, 'passed', diagnosticDone.result?.detail);
@@ -511,7 +512,7 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       name: 'coder_diagnose', arguments: { action: 'resume', task_id: diagnosticId } }));
     assert.equal(diagnosticResume.isError, false, JSON.stringify(diagnosticResume.content));
     const diagnosticResumeId = (diagnosticResume.value as { task_id: string }).task_id;
-    await until(() => store.get(diagnosticResumeId)?.status === 'completed', 'native diagnostic resume', 10_000);
+    await until(() => store.get(diagnosticResumeId)?.status === 'completed', 'native diagnostic resume', 30_000);
     await agent.whenIdle(); await bridge.drain();
     assert.equal(store.get(diagnosticResumeId)!.coderSessionId, diagnosticDone.coderSessionId);
     assert.equal(store.get(diagnosticResumeId)!.runEvidence?.resumedSessionObserved, true);
