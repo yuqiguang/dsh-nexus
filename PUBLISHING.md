@@ -35,6 +35,8 @@ sha256sum -c SHA256SUMS
 
 包内应包含 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`CHANGELOG.md`、README、包元信息、编译后的插件与客户端、语言文件和配置层。`dist/build-info.json` 随包记录实际构建身份；源码服务另使用构建生成的 `dist/plugin.tgz`，它不会被嵌套打进安装包。
 
+`SHA256SUMS` 中的文件名使用安装包的完整基本名，例如 `dsh-nexus-0.2.77.tgz`，不加 `./`。固定入口同步和已安装插件的更新器按这个名称核对唯一校验条目。
+
 不应包含 `.git`、`.nexus`、`.dsh`、真实环境变量文件、工作区、私有文档、测试数据或 `node_modules`。检查跟踪文件及 Git 历史中的敏感信息，不能只检查当前安装包。
 
 ## npm 发布

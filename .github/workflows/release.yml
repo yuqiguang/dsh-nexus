@@ -71,7 +71,7 @@ jobs:
           await writeFile('release/notes.md', changelog.slice(start, end < 0 ? undefined : end).trim() + '\n');
           JS
           cd release/package
-          sha256sum ./*.tgz > SHA256SUMS
+          sha256sum *.tgz > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Publish package, then update the fixed installation link
         env:
