@@ -8,8 +8,10 @@ import type { CodersView } from '../src/coders/manager.js';
 
 const initial = (): CodersView => ({
   platform: 'linux',
-  settings: { revision: 0, defaultCoder: 'codex', codex: { source: 'managed', apiKeyConfigured: false }, claude: { source: 'managed', authHeader: 'auth-token', tokenConfigured: false }, gemini: { source: 'managed', apiKeyConfigured: false } },
+  settings: { revision: 0, defaultCoder: 'codex', codex: { source: 'managed', apiKeyConfigured: false }, claude: { source: 'managed', authHeader: 'auth-token', tokenConfigured: false }, gemini: { source: 'managed', apiKeyConfigured: false }, antigravity: { source: 'managed', apiKeyConfigured: false } },
   profileRoots: ['/home/dev/project'], effectiveRoots: ['/home/dev/project'], managedRoot: '/home/dev/.nexus/nexus-coders', claudeHome: '/home/dev/.nexus/nexus-coders/claude-home', geminiHome: '/home/dev/.nexus/nexus-coders/gemini-home',
+  antigravityHome: '/home/dev/.nexus/nexus-coders/antigravity-home',
+  antigravity: { managed: { installed: false }, system: { installed: false }, active: 'none', fallback: false, ready: false },
   codex: { managed: { installed: false }, system: { installed: true, version: '0.155.0', path: '/usr/bin/codex' }, active: 'system', fallback: true, ready: true, login: 'Logged in using an API key - sk-a…' },
   claude: { managed: { installed: false }, system: { installed: false }, active: 'none', fallback: false, ready: false, problem: 'Claude Code 的 Agent SDK 尚未安装。' },
   gemini: { managed: { installed: false }, system: { installed: false }, active: 'none', fallback: false, ready: false, problem: 'Gemini CLI 尚未安装。' },
@@ -185,7 +187,7 @@ test('the coder settings page shows status, saves every field while clearing typ
     return structuredClone(view);
   };
   const ui = await page(t, api);
-  assert.deepEqual([...ui.dom.window.document.querySelectorAll('h3')].map(item => item.textContent), ['工具状态检查', '通用', 'Codex', 'Claude Code', 'Gemini CLI', '习惯规则', '最近任务']);
+  assert.deepEqual([...ui.dom.window.document.querySelectorAll('h3')].map(item => item.textContent), ['工具状态检查', '通用', 'Codex', 'Claude Code', 'Antigravity CLI', 'Gemini CLI', '习惯规则', '最近任务']);
   assert.match(ui.text(), /可用（系统安装，首选的Nexus 托管不可用）/);
   assert.match(ui.text(), /Logged in using an API key - sk-a…/);
   assert.match(ui.text(), /Claude Code 的 Agent SDK 尚未安装/);
@@ -481,4 +483,31 @@ test('Gemini configuration saves its default, source, model and gateway while cl
   await ui.click('清除 Gemini API key');
   assert.deepEqual(calls.at(-1), { method: 'clear-secret', payload: { coder: 'gemini', revision: 2 } });
   assert.equal((ui.field('gemini-key') as HTMLInputElement).placeholder, '输入 Gemini API key，或在下方登录 Google');
+});
+
+
+test('Antigravity settings select the new default and save credentials independently of Gemini', async t => {
+  let view = initial(); const saves: any[] = [];
+  view.antigravity.system = { installed: true, version: '1.5.21', path: '/usr/bin/agy' };
+  view.antigravityLogin = { shell: 'Bash', command: "HOME='/private/agy-home' '/usr/bin/agy' acp --login" };
+  const ui = await page(t, async (method, payload: any) => {
+    if (method === 'save') {
+      saves.push(payload.config);
+      view = { ...view, settings: { ...view.settings, defaultCoder: payload.config.defaultCoder, revision: view.settings.revision + 1,
+        antigravity: { source: payload.config.antigravity.source, model: payload.config.antigravity.model, apiKeyConfigured: true } } };
+    }
+    return structuredClone(view);
+  });
+  await ui.enter('coders-default', 'antigravity');
+  await ui.enter('antigravity-source', 'system');
+  await ui.enter('antigravity-model', 'fixture-model');
+  await ui.enter('antigravity-key', 'new-private-key');
+  await ui.submit();
+  assert.equal(saves[0].defaultCoder, 'antigravity');
+  assert.equal(saves[0].antigravity.source, 'system');
+  assert.equal(saves[0].antigravity.apiKey, 'new-private-key');
+  assert.equal(saves[0].gemini.apiKey, undefined);
+  assert.equal(ui.field('antigravity-key').value, '');
+  assert.match(ui.text(), /acp --login/);
+  assert.match(ui.text(), /系统密钥环/);
 });

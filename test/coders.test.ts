@@ -1,3 +1,4 @@
+import { antigravityWorkspace } from '../src/coders/antigravity-config.js';
 import { criterionEvidence } from '../src/coders/delivery.js';
 import { channelWorkFixture } from './channel-work-fixture.js';
 import { CODEX_RESULT_SCHEMA, parseTurnResult } from '../src/coders/turn-result.js';
@@ -3571,6 +3572,61 @@ test('Gemini dispatch carries native owner questions, command approval and indep
   const second = (await harness.run('coder_task', { resume_task_id: first, continuation: 'continue using SQLite' })).task_id!;
   const continued = harness.tasks.get(second)!;
   assert.equal(continued.coder, 'gemini'); assert.equal(continued.resumedFrom, first); assert.equal(continued.cwd, cwd);
+  assert.deepEqual(continued.permissions, original.permissions, 'new settings cannot upgrade the original task permissions');
+  assert.equal(continued.verify, original.verify);
+  await harness.jobs[1]!.done;
+  assert.equal(harness.tasks.get(second)!.status, 'completed'); assert.equal(harness.tasks.get(second)!.result?.verifyOk, true);
+  assert.equal(await readFile(join(cwd, 'notes.txt'), 'utf8'), 'SQLite continued');
+  assert.equal(fakes.every(fake => fake.closed), true);
+  await assert.rejects(harness.run('coder_task', { resume_task_id: second, coder: 'claude', description: 'switch' }), /续接不能换工具/);
+});
+
+test('Antigravity dispatch carries native owner questions, command approval and independent verification into exact-session continuation', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'nexus-antigravity-dispatch-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, 'project'); await mkdir(cwd);
+  await writeFile(join(cwd, 'check.cjs'), 'require("node:assert/strict").match(require("node:fs").readFileSync("notes.txt", "utf8"), /SQLite/); console.log("independent check passed");');
+  const harness = coderHarness(questions => questions.map(question => ({ id: question.id, selected: [question.id === 'approve' ? '允许' : 'SQLite'] })), cwd);
+  const fakes: ReturnType<typeof fakeGemini>[] = []; let starts = 0;
+  const config: CodersConfig = { roots: [cwd], defaultCoder: 'antigravity', securityMode: 'standard', antigravityLaunch: { ...geminiLaunch(root), home: join(root, 'antigravity-home') },
+    reviewPolicy: { ...DEFAULT_REVIEW_POLICY, commands: 'ask' }, spawnAntigravity: (_startup, launch) => {
+      assert.ok(launch.env.HOME); const attempt = ++starts; let connection: any;
+      const fake = fakeGemini(async (message, io) => {
+        if (message.method === 'initialize') io.reply(message, { protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [{ id: 'gemini-api-key' }] });
+        if (message.method === 'authenticate') io.reply(message, {});
+        if (message.method === 'session/new' || message.method === 'session/load') {
+          connection = message.params; assert.equal(connection.cwd, antigravityWorkspace(config.antigravityLaunch!.home, cwd));
+          if (attempt > 1) { assert.equal(message.method, 'session/load'); assert.equal(connection.sessionId, 'antigravity-dispatched'); }
+          io.reply(message, attempt === 1 ? { sessionId: 'antigravity-dispatched' } : {});
+        }
+        if (message.method === 'session/prompt') {
+          assert.equal(message.params.sessionId, 'antigravity-dispatched');
+          const client = await geminiToolsClient(connection);
+          try {
+            if (attempt === 1) assert.match(JSON.stringify(await client.callTool({ name: 'ask_question', arguments: { question: 'Choose the database', options: [{ label: 'SQLite' }, { label: 'PostgreSQL' }] } })), /SQLite/);
+            else assert.match(message.params.prompt[0].text, /continue using SQLite/);
+            assert.equal((await client.callTool({ name: 'write_file', arguments: { path: 'notes.txt', content: `SQLite ${attempt === 1 ? 'initialized' : 'continued'}` } })).isError, undefined);
+            assert.match(JSON.stringify(await client.callTool({ name: 'command', arguments: { command: 'node check.cjs' } })), /命令执行成功/);
+            await client.callTool({ name: 'report_result', arguments: { status: 'completed', text: 'SQLite work completed' } });
+            io.reply(message, { stopReason: 'end_turn' });
+          } finally { await client.close(); }
+        }
+      });
+      fakes.push(fake); return fake.transport;
+    } };
+  await installCoders(harness.ctx, config);
+  const first = (await harness.run('coder_task', { description: 'Implement SQLite notes', verify: 'node check.cjs', verify_network: 'ask', outputs: ['notes.txt'] })).task_id!;
+  await harness.jobs[0]!.done;
+  const original = harness.tasks.get(first)!;
+  assert.equal(original.coder, 'antigravity'); assert.equal(original.coderSessionId, 'antigravity-dispatched');
+  assert.equal(original.status, 'completed'); assert.equal(original.result?.verifyOk, true);
+  assert.match(original.result!.verifyOutput!, /independent check passed/);
+  assert.equal(harness.asked.length, 3, 'the owner question and each command have their own native interaction');
+  assert.ok(harness.panels[0]!.progress.some(text => text.includes('Antigravity')));
+  config.securityMode = 'full'; config.defaultCoder = 'codex';
+  const second = (await harness.run('coder_task', { resume_task_id: first, continuation: 'continue using SQLite' })).task_id!;
+  const continued = harness.tasks.get(second)!;
+  assert.equal(continued.coder, 'antigravity'); assert.equal(continued.resumedFrom, first); assert.equal(continued.cwd, cwd);
   assert.deepEqual(continued.permissions, original.permissions, 'new settings cannot upgrade the original task permissions');
   assert.equal(continued.verify, original.verify);
   await harness.jobs[1]!.done;

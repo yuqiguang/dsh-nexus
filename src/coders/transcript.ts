@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { geminiSessionWorkspace } from './gemini-config.js';
+import { antigravityTranscript } from './antigravity-transcript.js';
 import { unwrapShell } from './habits.js';
 import { redact } from './normalize.js';
 import { isEnvironmentFile, commandMentionsEnvironment } from './rules.js';
@@ -35,7 +36,7 @@ export interface Transcript {
 }
 
 /** Where each coder keeps its sessions; the first directory that has the task's session wins. */
-export interface CoderHomes { codex: string[]; claude: string[]; gemini?: string[] }
+export interface CoderHomes { codex: string[]; claude: string[]; gemini?: string[]; antigravity?: string[] }
 
 const ENTRY_LIMIT = 400;
 const BODY_LIMIT = 20_000;
@@ -273,6 +274,11 @@ export function parseGeminiSession(file: string, window: Window): TranscriptEntr
 export async function taskTranscript(task: TaskRecord, homes: CoderHomes, now = Date.now()): Promise<Transcript> {
   if (!task.coderSessionId) return { entries: [], problem: '编码工具还没有报告会话，过程记录要等它启动后才有。' };
   const coder: CoderKind = task.coder;
+  if (coder === 'antigravity') {
+    const result = await antigravityTranscript(homes.antigravity ?? [], task.cwd, task.coderSessionId,
+      { from: task.createdAt - WINDOW_SLACK_MS, to: (isActive(task) ? now : task.updatedAt) + WINDOW_SLACK_MS });
+    return { ...result, ...(!result.source ? { problem: '尚未找到 Antigravity 的 ACP 过程记录，请等待任务启动。' } : {}) };
+  }
   const source = coder === 'codex' ? await findCodexRollout(homes.codex, task.coderSessionId, task.createdAt)
     : coder === 'gemini' ? await findGeminiSession(homes.gemini ?? [], task.coderSessionId, task.cwd) : await findClaudeSession(homes.claude, task.coderSessionId);
   if (!source) return { entries: [], problem: `没有找到 ${CODER_NAMES[coder]} 的会话记录（${task.coderSessionId}）。` };

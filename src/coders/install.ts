@@ -10,6 +10,7 @@ import { redact } from './normalize.js';
 import { createOutputDecoder } from './decode.js';
 import type { DownloadProgress } from './install-download.js';
 import { MANAGED_PACKAGES, isManagedVersion, safeDownloadUrl } from './install-shared.js';
+import { antigravityBinary, antigravityPlatform, installAntigravity } from './antigravity-install.js';
 export { MANAGED_PACKAGES, safeDownloadUrl } from './install-shared.js';
 
 /** Environment variable the generated Codex provider reads its key from. */
@@ -28,10 +29,11 @@ export interface ManagedLayout {
   claudeHome: string;
   /** Dedicated GEMINI_CLI_HOME; credentials and sessions live in its .gemini directory. */
   geminiHome: string;
+  antigravityHome: string;
 }
 
 export function managedLayout(root: string): ManagedLayout {
-  return { root, nodeModules: join(root, 'node_modules'), markers: join(root, 'installed'), codexHome: join(root, 'codex-home'), claudeHome: join(root, 'claude-home'), geminiHome: join(root, 'gemini-home') };
+  return { root, nodeModules: join(root, 'node_modules'), markers: join(root, 'installed'), codexHome: join(root, 'codex-home'), claudeHome: join(root, 'claude-home'), geminiHome: join(root, 'gemini-home'), antigravityHome: join(root, 'antigravity-home') };
 }
 
 export interface HostPlatform { platform: NodeJS.Platform; arch: string; musl: boolean }
@@ -59,6 +61,7 @@ export function hostPlatform(): HostPlatform {
 export function platformPackage(coder: CoderKind, host: HostPlatform = hostPlatform(), version = MANAGED_PACKAGES[coder].version): { name: string; spec: string; binary: string } {
   if (!isManagedVersion(version)) throw new Error('invalid_managed_version');
   const { name } = MANAGED_PACKAGES[coder];
+  if (coder === 'antigravity') return { name: `antigravity-cli-${antigravityPlatform(host)}`, spec: version, binary: host.platform === 'win32' ? 'agy.exe' : 'agy' };
   // Gemini's npm release bundles its JavaScript runtime; it has no coder-specific native package.
   if (coder === 'gemini') return { name, spec: version, binary: 'bundle/gemini.js' };
   const suffix = `${host.platform}-${host.arch}`;
@@ -286,6 +289,20 @@ export async function detectGemini(layout: ManagedLayout, options: DetectOptions
   return { managed, system: result.ok && detectedVersion ? { installed: true, path, version: detectedVersion } : { installed: false, path, problem: 'version_check_failed' } };
 }
 
+export async function detectAntigravity(layout: ManagedLayout, options: DetectOptions = {}): Promise<CoderDetection> {
+  const env = options.env ?? process.env, run = options.probe ?? probe, host = options.host ?? hostPlatform();
+  const managedPath = antigravityBinary(layout, host), marker = await readMarker(layout, 'antigravity');
+  const detect = async (path: string | undefined, managed: boolean): Promise<InstallStatus> => {
+    if (!path || !await exists(path, constants.X_OK)) return { installed: false };
+    if (managed && !marker) return { installed: false, path, problem: 'install_incomplete' };
+    const result = await run(path, ['--version'], env), version = /\bv?(\d+\.\d+\.\d+(?:-[\w.-]+)?)/.exec(result.output)?.[1];
+    if (!result.ok || !version) return { installed: false, path, problem: 'version_check_failed' };
+    if (managed && (marker!.version !== version || marker!.platformPackage !== `antigravity-cli-${antigravityPlatform(host)}`)) return { installed: false, path, version, problem: 'install_incomplete' };
+    return { installed: true, path, version };
+  };
+  return { managed: await detect(managedPath, true), system: await detect(await onPath('agy', env, host.platform), false) };
+}
+
 /**
  * The managed Codex home's config.toml, regenerated from settings. Approval and
  * sandbox defaults provide a supported startup baseline. The adapter requests and
@@ -454,7 +471,8 @@ export class CoderInstaller {
 
   constructor(private readonly layout: ManagedLayout, private readonly npm: NpmRunner = createNpmRunner(),
     private readonly afterInstall: (coder: CoderKind) => Promise<void> = async () => {}, private readonly now: () => number = Date.now,
-    private readonly host: HostPlatform = hostPlatform(), private readonly timeoutMs = INSTALL_TIMEOUT_MS) {}
+    private readonly host: HostPlatform = hostPlatform(), private readonly timeoutMs = INSTALL_TIMEOUT_MS,
+    private readonly nativeInstall: typeof installAntigravity = installAntigravity) {}
 
   progress(): InstallProgress | undefined { return this.current ? { ...this.current, ...(this.current.download ? { download: { ...this.current.download } } : {}) } : undefined; }
 
@@ -481,6 +499,19 @@ export class CoderInstaller {
     await mkdir(this.layout.markers, { recursive: true, mode: 0o700 });
     // A reinstall is "not installed" until it completes; nothing may pick up a half-written binary.
     await rm(join(this.layout.markers, `${coder}.json`), { force: true });
+    if (coder === 'antigravity') {
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(new Error('install_timeout')), this.timeoutMs);
+      timer.unref();
+      try {
+        await this.nativeInstall(this.layout, this.host, version, this.current!, controller.signal, { probe });
+        controller.signal.throwIfAborted();
+        this.current!.stage = 'configuring';
+        await writeFile(join(this.layout.markers, 'antigravity.json'), JSON.stringify({ coder, version, platformPackage: native.name, at: this.now() }) + '\n', { mode: 0o600 });
+        await this.afterInstall(coder);
+        Object.assign(this.current!, { phase: 'installed', finishedAt: this.now() });
+      } finally { clearTimeout(timer); }
+      return;
+    }
     const manifestPath = join(this.layout.root, 'package.json');
     let manifest: { name: string; private: true; dependencies: Record<string, string> } = { name: 'nexus-coders', private: true, dependencies: {} };
     try { manifest = { ...manifest, ...JSON.parse(await readFile(manifestPath, 'utf8')) as Partial<typeof manifest> }; } catch { /* first install */ }

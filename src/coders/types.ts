@@ -12,9 +12,9 @@ import type { RevisionEvidence } from './revision.js';
 import type { NativeGoalRef } from './native-goal.js';
 /** Coder-agnostic request, decision, and task shapes. Adapters normalize into these; the decider only sees these. */
 
-export type CoderKind = 'claude' | 'codex' | 'gemini';
+export type CoderKind = 'claude' | 'codex' | 'gemini' | 'antigravity';
 
-export const CODER_NAMES: Record<CoderKind, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
+export const CODER_NAMES: Record<CoderKind, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI' };
 
 export type CoderRequestKind = 'command' | 'file-write' | 'file-read' | 'network' | 'question' | 'other';
 

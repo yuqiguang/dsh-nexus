@@ -41,6 +41,7 @@ interface Draft {
   codex: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; wireApi: 'responses' | 'chat'; apiKey: string };
   claude: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; authHeader: 'auth-token' | 'api-key'; token: string };
   gemini: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; apiKey: string };
+  antigravity: VersionDraft & { source: 'managed' | 'system'; model: string; apiKey: string };
 }
 
 function fromView(view: CodersView): Draft {
@@ -48,7 +49,8 @@ function fromView(view: CodersView): Draft {
   return { reviewPolicy: { ...DEFAULT_REVIEW_POLICY, ...settings.reviewPolicy }, securityMode: settings.securityMode ?? 'standard', revision: settings.revision, defaultCoder: settings.defaultCoder, roots: (settings.roots ?? []).join('\n'), maxTaskMinutes: settings.maxTaskMinutes ?? 60, maxConcurrent: settings.maxConcurrent ?? 2, autoApproveSafe: settings.autoApproveSafe ?? true, allowedNetworkDomains: (settings.allowedNetworkDomains ?? ['registry.npmjs.org']).join('\n'),
     codex: { managedVersion: settings.codex.managedVersion ?? '', versionChoice: settings.codex.managedVersion ? 'custom' : 'recommended', source: settings.codex.source, model: settings.codex.model ?? '', baseUrl: settings.codex.baseUrl ?? '', wireApi: settings.codex.wireApi ?? 'responses', apiKey: '' },
     claude: { managedVersion: settings.claude.managedVersion ?? '', versionChoice: settings.claude.managedVersion ? 'custom' : 'recommended', source: settings.claude.source, model: settings.claude.model ?? '', baseUrl: settings.claude.baseUrl ?? '', authHeader: settings.claude.authHeader, token: '' },
-    gemini: { managedVersion: settings.gemini.managedVersion ?? '', versionChoice: settings.gemini.managedVersion ? 'custom' : 'recommended', source: settings.gemini.source, model: settings.gemini.model ?? '', baseUrl: settings.gemini.baseUrl ?? '', apiKey: '' } };
+    gemini: { managedVersion: settings.gemini.managedVersion ?? '', versionChoice: settings.gemini.managedVersion ? 'custom' : 'recommended', source: settings.gemini.source, model: settings.gemini.model ?? '', baseUrl: settings.gemini.baseUrl ?? '', apiKey: '' },
+    antigravity: { managedVersion: settings.antigravity?.managedVersion ?? '', versionChoice: settings.antigravity?.managedVersion ? 'custom' : 'recommended', source: settings.antigravity?.source ?? 'managed', model: settings.antigravity?.model ?? '', apiKey: '' } };
 }
 
 function ManagedVersion({ coder, value, disabled, change }: {
@@ -118,6 +120,11 @@ function when(at: number) { return new Date(at).toLocaleString('zh-CN', { hour12
 const installStages = { preparing: '准备安装', downloading: '下载程序包', packages: '安装依赖', verifying: '检查程序文件', configuring: '写入配置' };
 const installFailures: Record<string, string> = {
   installed_version_mismatch: '安装文件的版本与目标版本不一致，请重新安装。',
+  antigravity_manifest_invalid: '官方发布清单无效，安装未启用，请稍后重试。',
+  antigravity_checksum_mismatch: '安装包校验失败，程序未启用，请重新下载。',
+  antigravity_archive_invalid: '安装包没有有效的原生程序，请重新下载。',
+  antigravity_archive_too_large: '安装包超过支持的大小，程序未启用。',
+  antigravity_platform_unsupported: 'Antigravity 暂不支持当前系统或处理器架构。',
   installed_sdk_missing: '缺少 Agent SDK 入口文件，请重新安装。',
   E404: '下载源没有此版本或对应的平台包，请检查版本号或切回推荐版本。',
   ETARGET: '下载源没有此版本或对应的平台包，请检查版本号或切回推荐版本。',
@@ -222,18 +229,19 @@ export function CoderSettings({ api = coderApi, navigation, close }: { api?: Cod
     return <section className="nexus-channel-settings" aria-label="编码工具"><h2>编码工具</h2>
       {readError ? <p role="alert" className="nexus-channel-error">{readError}</p> : <p role="status">正在读取编码工具设置…</p>}</section>;
   }
-  const invalidVersion = [draft.codex, draft.claude, draft.gemini].some(value => value.versionChoice === 'custom' && !isManagedVersion(value.managedVersion.trim()));
+  const invalidVersion = [draft.codex, draft.claude, draft.gemini, draft.antigravity].some(value => value.versionChoice === 'custom' && !isManagedVersion(value.managedVersion.trim()));
   const stale = dirty && draft.revision !== view.settings.revision;
   const edit = (change: (draft: Draft) => Draft) => { setDirty(true); setDraft(previous => previous && change(previous)); };
   const reload = () => { setDraft(fromView(view)); setDirty(false); };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (invalidVersion || stale) return;
-    const { codex, claude, gemini } = draft;
+    const { codex, claude, gemini, antigravity } = draft;
     if (await action('save', { revision: draft.revision, config: { defaultCoder: draft.defaultCoder, securityMode: draft.securityMode, reviewPolicy: draft.reviewPolicy, roots: draft.roots, maxTaskMinutes: draft.maxTaskMinutes, maxConcurrent: draft.maxConcurrent, autoApproveSafe: draft.autoApproveSafe, allowedNetworkDomains: draft.allowedNetworkDomains,
       codex: { managedVersion: codex.versionChoice === 'custom' ? codex.managedVersion.trim() : '', source: codex.source, model: codex.model, baseUrl: codex.baseUrl, wireApi: codex.wireApi, ...(codex.apiKey ? { apiKey: codex.apiKey } : {}) },
       claude: { managedVersion: claude.versionChoice === 'custom' ? claude.managedVersion.trim() : '', source: claude.source, model: claude.model, baseUrl: claude.baseUrl, authHeader: claude.authHeader, ...(claude.token ? { token: claude.token } : {}) },
-      gemini: { managedVersion: gemini.versionChoice === 'custom' ? gemini.managedVersion.trim() : '', source: gemini.source, model: gemini.model, baseUrl: gemini.baseUrl, ...(gemini.apiKey ? { apiKey: gemini.apiKey } : {}) } } })) setDirty(false);
+      gemini: { managedVersion: gemini.versionChoice === 'custom' ? gemini.managedVersion.trim() : '', source: gemini.source, model: gemini.model, baseUrl: gemini.baseUrl, ...(gemini.apiKey ? { apiKey: gemini.apiKey } : {}) },
+      antigravity: { managedVersion: antigravity.versionChoice === 'custom' ? antigravity.managedVersion.trim() : '', source: antigravity.source, model: antigravity.model, ...(antigravity.apiKey ? { apiKey: antigravity.apiKey } : {}) } } })) setDirty(false);
   };
   const installing = view.install?.phase === 'installing';
   const activeInstall = startingInstall ?? (installing ? view.install?.coder : undefined);
@@ -258,15 +266,15 @@ export function CoderSettings({ api = coderApi, navigation, close }: { api?: Cod
   return <section className="nexus-channel-settings" aria-label="编码工具">
     <h2>编码工具</h2>
     <ToolReadiness view={view} disabled={busy || dirty} refresh={() => void action('refresh')} openTask={navigation?.()?.openTask ? id => { navigation?.()?.openTask(id); close?.(); } : undefined} />
-    <p>把编码任务派给本机的 Codex、Claude Code 或 Gemini CLI。Nexus 可以安装托管版本，也可以使用系统已有安装。密钥保存在本机，页面只显示配置状态。</p>
+    <p>把编码任务派给本机的 Codex、Claude Code、Gemini CLI 或 Antigravity CLI。Nexus 可以安装托管版本，也可以使用系统已有安装。密钥保存在本机，页面只显示配置状态。</p>
     {(error || readError) && <p role="alert" className="nexus-channel-error">{error || readError}</p>}
-    <p className="nexus-channel-hint">三个工具共用托管安装目录，一次安装一个工具。npm 会保留已完成的其他工具；未完成的安装需分别重试。</p>
+    <p className="nexus-channel-hint">Codex、Claude Code、Gemini CLI 共用托管安装目录，Antigravity CLI 使用独立目录。一次安装一个工具。npm 会保留已完成的其他工具；未完成的安装需分别重试。</p>
     <form onSubmit={event => { void submit(event); }}>
       <article className="nexus-channel-card">
         <header><h3>通用</h3></header>
         <label htmlFor="coders-default">默认工具</label>
         <select id="coders-default" value={draft.defaultCoder} disabled={busy} onChange={event => edit(d => ({ ...d, defaultCoder: event.target.value as Draft['defaultCoder'] }))}>
-          <option value="codex">Codex</option><option value="claude">Claude Code</option><option value="gemini">Gemini CLI</option></select>
+          <option value="codex">Codex</option><option value="claude">Claude Code</option><option value="gemini">Gemini CLI</option><option value="antigravity">Antigravity CLI（反重力）</option></select>
         <label htmlFor="coders-concurrency">同时执行任务数</label>
         <select id="coders-concurrency" value={draft.maxConcurrent} disabled={busy} onChange={event => edit(d => ({ ...d, maxConcurrent: Number(event.target.value) }))}>
           {[1, 2, 3, 4].map(limit => <option key={limit} value={limit}>{limit}{limit === 2 ? '（推荐）' : ''}</option>)}</select>
@@ -378,6 +386,36 @@ export function CoderSettings({ api = coderApi, navigation, close }: { api?: Cod
           {view.settings.claude.tokenConfigured && <button type="button" disabled={busy || stale} onClick={() => void action('clear-secret', { coder: 'claude', revision: view.settings.revision })}>清除 token</button>}
         </footer>
         {installActivity('claude')}
+      </article>
+      <article className="nexus-channel-card">
+        <header><h3>Antigravity CLI</h3><Status coder="antigravity" status={view.antigravity} /></header>
+        <p><Install label="托管安装" status={view.antigravity.managed} />；<Install label="系统安装" status={view.antigravity.system} /></p>
+        {view.antigravity.login && <p className="nexus-channel-account">凭据：{view.antigravity.login}</p>}
+        {view.antigravity.problem && <p role={view.antigravity.waitingForInstall ? 'status' : 'alert'}>{view.antigravity.problem}</p>}
+        {view.antigravity.platformProblem && view.antigravity.platformProblem !== view.antigravity.problem && <p className="nexus-channel-hint">{view.antigravity.platformProblem}</p>}
+        <label htmlFor="antigravity-source">来源</label>
+        <select id="antigravity-source" value={draft.antigravity.source} disabled={busy} onChange={event => edit(d => ({ ...d, antigravity: { ...d.antigravity, source: event.target.value as 'managed' | 'system' } }))}>
+          <option value="managed">Nexus 托管的 Antigravity CLI</option><option value="system">系统安装（使用本机 agy 命令）</option></select>
+        <p className="nexus-channel-hint">可填写 Gemini API key，或按下方命令登录 Google。系统安装使用本机的官方 agy 命令。</p>
+        <p className="nexus-channel-hint">托管安装从 Google 官方下载并校验程序。指定版本须与官方当前发布版本一致；已有其他版本可选择系统安装。</p>
+        <ManagedVersion coder="antigravity" value={draft.antigravity} disabled={busy || installing}
+          change={value => edit(d => ({ ...d, antigravity: { ...d.antigravity, ...value } }))} />
+        <label htmlFor="antigravity-model">模型（可选）</label>
+        <input id="antigravity-model" maxLength={128} value={draft.antigravity.model} disabled={busy} autoComplete="off" placeholder="留空使用 Antigravity CLI 默认模型"
+          onChange={event => edit(d => ({ ...d, antigravity: { ...d.antigravity, model: event.target.value } }))} />
+        <label htmlFor="antigravity-key">Gemini API key</label>
+        <input id="antigravity-key" type="password" maxLength={4096} value={draft.antigravity.apiKey} disabled={busy} autoComplete="new-password"
+          placeholder={view.settings.antigravity.apiKeyConfigured ? '已保存，留空保留当前密钥' : '输入 Gemini API key，或在下方登录 Google'}
+          onChange={event => edit(d => ({ ...d, antigravity: { ...d.antigravity, apiKey: event.target.value } }))} />
+        <p className="nexus-channel-hint">Nexus 配置目录：<code>{view.antigravityHome}</code>。{view.antigravityLogin ? <>在 DSH 所在电脑的 {view.antigravityLogin.shell} 中执行以下命令，按提示完成 Google 登录，并将 API key 留空：</> : '安装后将显示 Google 登录命令。'}</p>
+        {view.antigravityLogin && <pre className="nexus-channel-hint"><code>{view.antigravityLogin.command}</code></pre>}
+        <p className="nexus-channel-hint">支持标准、完全权限与原会话续接。运行中调整需先取消再续接；严格沙箱暂不可用。Google 登录凭据由系统密钥环保存。</p>
+        {view.antigravity.lastTask && <p className="nexus-channel-hint">最近任务 {view.antigravity.lastTask.id}：{view.antigravity.lastTask.statusLabel ?? taskStatus[view.antigravity.lastTask.status] ?? view.antigravity.lastTask.status}{view.antigravity.lastTask.detail ? `（${view.antigravity.lastTask.detail}）` : ''}，{when(view.antigravity.lastTask.updatedAt)}</p>}
+        <footer>
+          {installButton('antigravity', view.antigravity)}
+          {view.settings.antigravity.apiKeyConfigured && <button type="button" disabled={busy || stale} onClick={() => void action('clear-secret', { coder: 'antigravity', revision: view.settings.revision })}>清除 Gemini API key</button>}
+        </footer>
+        {installActivity('antigravity')}
       </article>
       <article className="nexus-channel-card">
         <header><h3>Gemini CLI</h3><Status coder="gemini" status={view.gemini} /></header>

@@ -22,3 +22,24 @@ export function geminiLoginInstructions(platform: NodeJS.Platform, home: string,
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
   return { shell: 'Bash', command: `GEMINI_CLI_HOME=${quote(home)} ELECTRON_RUN_AS_NODE=1 ${[command, ...args].map(quote).join(' ')}` };
 }
+
+/** Antigravity's terminal login works over SSH; OAuth tokens are kept in the native OS keyring. */
+export function antigravityLoginInstructions(platform: NodeJS.Platform, directory: string, command: string): ClaudeLoginInstructions {
+  if (platform === 'win32') {
+    const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+    return { shell: 'PowerShell', command: `& {
+  $nexusPreviousHome = $env:HOME
+  $nexusPreviousProfile = $env:USERPROFILE
+  try {
+    $env:USERPROFILE = ${quote(directory)}
+    $env:HOME = ${quote(directory)}
+    & ${quote(command)} acp --login
+  } finally {
+    $env:HOME = $nexusPreviousHome
+    $env:USERPROFILE = $nexusPreviousProfile
+  }
+}` };
+  }
+  const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
+  return { shell: 'Bash', command: `HOME=${quote(directory)} ${quote(command)} acp --login` };
+}

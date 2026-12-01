@@ -6,9 +6,10 @@ import { windowsSandbox, type WindowsSandboxStatus } from './windows-sandbox.js'
 import { access, constants, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ChannelError } from '../channels/types.js';
-import { CODEX_KEY_ENV, CoderInstaller, codexConfigToml, detectClaude, detectCodex, detectGemini, ensureClaudeHome, writeCodexHome, type CoderDetection, type DetectOptions,
+import { CODEX_KEY_ENV, CoderInstaller, codexConfigToml, detectClaude, detectCodex, detectGemini, detectAntigravity, ensureClaudeHome, writeCodexHome, type CoderDetection, type DetectOptions,
   type InstallProgress, type InstallStatus, type ManagedLayout, platformPackage, probe } from './install.js';
-import { claudeLoginInstructions, geminiLoginInstructions, type ClaudeLoginInstructions } from './login.js';
+import { claudeLoginInstructions, geminiLoginInstructions, antigravityLoginInstructions, type ClaudeLoginInstructions } from './login.js';
+import { ANTIGRAVITY_STRICT_PROBLEM, type AntigravityLaunch } from './antigravity-config.js';
 import { GEMINI_STRICT_PROBLEM, type GeminiLaunch } from './gemini-config.js';
 import { describeRule } from './habits.js';
 import { CoderSettingsStore, coderConcurrency, redact, type CoderSettingsRecord, type CoderSettingsView, type CoderSource, type CoderSecurityMode } from './settings.js';
@@ -50,9 +51,12 @@ export interface CodersView {
   claudeLogin?: ClaudeLoginInstructions;
   geminiHome: string;
   geminiLogin?: ClaudeLoginInstructions;
+  antigravityHome: string;
+  antigravityLogin?: ClaudeLoginInstructions;
   codex: CoderStatusView;
   claude: CoderStatusView;
   gemini: CoderStatusView;
+  antigravity: CoderStatusView;
   install?: InstallProgress;
   rules: { id: string; source: HabitRule['source']; text: string }[];
   recentTasks: { id: string; coder: CoderKind; status: TaskRecord['status']; statusLabel?: string; description: string; updatedAt: number; cwd?: string; ownerSession?: string; objective?: string }[];
@@ -61,6 +65,7 @@ export interface CodersView {
 export type CodexRuntime = { command: string; env: NodeJS.ProcessEnv; source: CoderSource; model?: string; toolVersion?: string };
 export type ClaudeRuntime = { sdkPath?: string; executable?: string; env: NodeJS.ProcessEnv; source: CoderSource; model?: string; toolVersion?: string };
 export type GeminiRuntime = GeminiLaunch & { source: CoderSource; toolVersion?: string };
+export type AntigravityRuntime = AntigravityLaunch & { source: CoderSource; toolVersion?: string };
 type UnavailableRuntime = { error: string; waitingForInstall?: CoderKind };
 
 /** Everything the supervisor needs at dispatch time; `error` carries a user-facing reason a coder cannot run. */
@@ -78,6 +83,7 @@ export interface EffectiveRuntime {
   claude: ClaudeRuntime | UnavailableRuntime;
   /** Optional only for older embedded hosts that inject their own runtime. */
   gemini?: GeminiRuntime | UnavailableRuntime;
+  antigravity?: AntigravityRuntime | UnavailableRuntime;
 }
 
 export interface ManagerDeps {
@@ -102,6 +108,7 @@ const SLOW_MS = 2_000;
 /** Do not advertise an installed tool as safe to dispatch before its isolation is supported. */
 export function coderPlatformProblem(coder: CoderKind, platform: NodeJS.Platform, securityMode: CoderSecurityMode = 'strict'): string | undefined {
   if (coder === 'gemini' && securityMode === 'strict') return GEMINI_STRICT_PROBLEM;
+  if (coder === 'antigravity' && securityMode === 'strict') return ANTIGRAVITY_STRICT_PROBLEM;
   if (platform !== 'win32' || securityMode !== 'strict') return undefined;
   return coder === 'claude'
     ? 'Claude Code 可以安装，但其命令沙箱不支持原生 Windows。严格模式不能派发；可选择标准模式由 DSH 审核命令，或在 WSL2 / Linux 实例使用严格模式。'
@@ -154,8 +161,8 @@ export class CodersManager {
   }
   private settings?: CoderSettingsRecord;
   private readonly concurrencyListeners = new Set<(limit: number) => void>();
-  private detection?: { at: number; codex: CoderDetection; claude: CoderDetection; gemini: CoderDetection };
-  private detecting?: Promise<{ codex: CoderDetection; claude: CoderDetection; gemini: CoderDetection }>;
+  private detection?: { at: number; codex: CoderDetection; claude: CoderDetection; gemini: CoderDetection; antigravity: CoderDetection };
+  private detecting?: Promise<{ codex: CoderDetection; claude: CoderDetection; gemini: CoderDetection; antigravity: CoderDetection }>;
   private login?: { at: number; key: string; value: CoderLoginStatus };
   private loggingIn?: Promise<CoderLoginStatus>;
   private tasks?: CoderStore;
@@ -182,7 +189,7 @@ export class CodersManager {
     const homes = coderHomes({ codex: this.env, claude: this.env, gemini: this.env });
     const unique = (values: string[]) => [...new Set(values)];
     return { codex: unique([this.deps.layout.codexHome, ...homes.codex]), claude: unique([this.deps.layout.claudeHome, ...homes.claude]),
-      gemini: unique([join(this.deps.layout.geminiHome, '.gemini'), ...(homes.gemini ?? [])]) };
+      gemini: unique([join(this.deps.layout.geminiHome, '.gemini'), ...(homes.gemini ?? [])]), antigravity: [this.deps.layout.antigravityHome] };
   }
 
   busyWithInstallation(): boolean { return !!this.deps.installer.installing() || this.settingUpSandbox; }
@@ -210,19 +217,20 @@ export class CodersManager {
    * gets the cached result at once and only the first request ever waits; a
    * stale cache is refreshed in the background, one refresh at a time.
    */
-  private async detected(force = false): Promise<{ codex: CoderDetection; claude: CoderDetection; gemini: CoderDetection }> {
+  private async detected(force = false): Promise<{ codex: CoderDetection; claude: CoderDetection; gemini: CoderDetection; antigravity: CoderDetection }> {
     const fresh = this.detection && this.now() - this.detection.at < DETECT_TTL_MS;
     if (this.detection && (fresh && !force)) return this.detection;
     const refresh = this.detecting ??= (async () => {
       await Promise.resolve();
       const options = { env: this.env, ...this.deps.detect };
       try {
-        const [codex, claude, gemini] = await Promise.all([
+        const [codex, claude, gemini, antigravity] = await Promise.all([
           timed('detect codex', () => detectCodex(this.deps.layout, options)),
           timed('detect claude', () => detectClaude(this.deps.layout, options)),
           timed('detect gemini', () => detectGemini(this.deps.layout, options)),
+          timed('detect antigravity', () => detectAntigravity(this.deps.layout, options)),
         ]);
-        this.detection = { at: this.now(), codex, claude, gemini };
+        this.detection = { at: this.now(), codex, claude, gemini, antigravity };
         return this.detection;
       } finally { this.detecting = undefined; }
     })();
@@ -375,7 +383,18 @@ export class CodersManager {
           authMethod: settings.gemini.baseUrl ? 'gateway' : key ? 'gemini-api-key' : 'oauth-personal', ...(settings.gemini.model ? { model: settings.gemini.model } : {}) };
       }
     }
-    return { securityMode, reviewPolicy: settings.reviewPolicy, roots, defaultCoder: settings.defaultCoder, maxTaskMinutes: settings.maxTaskMinutes ?? 60, autoApproveSafe: settings.autoApproveSafe ?? true, allowedNetworkDomains: settings.allowedNetworkDomains, codex, claude, gemini };
+    const antigravityPick = this.pick('antigravity', settings.antigravity.source, detection.antigravity);
+    let antigravity: NonNullable<EffectiveRuntime['antigravity']>;
+    if (antigravityPick.active === 'none') antigravity = this.unavailable('antigravity', detection.antigravity, 'Antigravity CLI 尚未安装，请安装托管版本，或在本机安装官方 agy 命令。');
+    else if (coderPlatformProblem('antigravity', platform, securityMode)) antigravity = { error: ANTIGRAVITY_STRICT_PROBLEM };
+    else {
+      const key = settings.antigravity.apiKey || (antigravityPick.active === 'system' ? this.env.GEMINI_API_KEY || this.env.GOOGLE_API_KEY || '' : '');
+      const env = Object.fromEntries(Object.entries(this.env).filter(([name]) => !/^GEMINI_|^GOOGLE_|^AGY_|^ANTIGRAVITY_/i.test(name)));
+      antigravity = { command: detection.antigravity[antigravityPick.active].path!, home: this.deps.layout.antigravityHome,
+        env: { ...env, ...(key ? { GEMINI_API_KEY: key } : {}) }, source: antigravityPick.active,
+        toolVersion: detection.antigravity[antigravityPick.active].version, ...(settings.antigravity.model ? { model: settings.antigravity.model } : {}) };
+    }
+    return { securityMode, reviewPolicy: settings.reviewPolicy, roots, defaultCoder: settings.defaultCoder, maxTaskMinutes: settings.maxTaskMinutes ?? 60, autoApproveSafe: settings.autoApproveSafe ?? true, allowedNetworkDomains: settings.allowedNetworkDomains, codex, claude, gemini, antigravity };
   }
 
   private lastTask(coder: CoderKind): CoderStatusView['lastTask'] {
@@ -410,7 +429,8 @@ export class CodersManager {
     const codexPick = this.pick('codex', settings.codex.source, detection.codex);
     const claudePick = this.pick('claude', settings.claude.source, detection.claude);
     const geminiPick = this.pick('gemini', settings.gemini.source, detection.gemini);
-    const status = (kind: CoderKind, pick: ReturnType<CodersManager['pick']>, detected: CoderDetection, resolved: NonNullable<EffectiveRuntime['codex' | 'claude' | 'gemini']>): CoderStatusView => ({
+    const antigravityPick = this.pick('antigravity', settings.antigravity.source, detection.antigravity);
+    const status = (kind: CoderKind, pick: ReturnType<CodersManager['pick']>, detected: CoderDetection, resolved: NonNullable<EffectiveRuntime['codex' | 'claude' | 'gemini' | 'antigravity']>): CoderStatusView => ({
       managed: detected.managed, system: detected.system, active: pick.active, fallback: pick.fallback,
       ...(coderPlatformProblem(kind, this.deps.detect?.host?.platform ?? process.platform, settings.securityMode ?? 'standard') ? { platformProblem: coderPlatformProblem(kind, this.deps.detect?.host?.platform ?? process.platform, settings.securityMode ?? 'standard') } : {}),
       ready: !('error' in resolved), ...('error' in resolved ? { problem: resolved.error,
@@ -434,14 +454,20 @@ export class CodersManager {
     const geminiKey = this.geminiKey(settings, geminiPick.active === 'system' ? 'system' : 'managed');
     gemini.credentialState = geminiKey || geminiOauth && !settings.gemini.baseUrl ? 'configured' : 'missing';
     gemini.login = geminiKey ? `使用 Gemini API key${settings.gemini.baseUrl ? `，网关 ${settings.gemini.baseUrl}` : '，官方端点'}` : geminiOauth ? 'Google OAuth（Nexus 专用配置目录）' : '未配置凭据';
+    const antigravity = status('antigravity', antigravityPick, detection.antigravity, runtime.antigravity!);
+    const antigravityKey = settings.antigravity.apiKey || (antigravityPick.active === 'system' ? this.env.GEMINI_API_KEY || this.env.GOOGLE_API_KEY : '');
+    antigravity.credentialState = antigravityKey ? 'configured' : 'unknown';
+    antigravity.login = antigravityKey ? '使用 Gemini API key' : 'Google 登录使用系统密钥环，需按下方命令登录；实际状态以任务结果为准';
     const progress = this.deps.installer.progress();
     return {
       platform: this.deps.detect?.host?.platform ?? process.platform,
       settings: redact(settings), profileRoots: [...this.deps.profileRoots], effectiveRoots: runtime.roots,
       restrictRoots: !!settings.roots?.length || this.deps.restrictRoots === true,
-      managedRoot: this.deps.layout.root, claudeHome: this.deps.layout.claudeHome, geminiHome: this.deps.layout.geminiHome, codex, claude, gemini,
+      managedRoot: this.deps.layout.root, claudeHome: this.deps.layout.claudeHome, geminiHome: this.deps.layout.geminiHome, antigravityHome: this.deps.layout.antigravityHome, codex, claude, gemini, antigravity,
       claudeLogin: this.claudeLogin(detection.claude, claudePick.active),
       geminiLogin: this.geminiLogin(detection.gemini, geminiPick.active),
+      antigravityLogin: antigravityPick.active !== 'none' ? antigravityLoginInstructions(this.deps.detect?.host?.platform ?? process.platform,
+        this.deps.layout.antigravityHome, detection.antigravity[antigravityPick.active].path!) : undefined,
       ...(progress ? { install: progress } : {}),
       rules: (this.tasks?.rules() ?? []).map(rule => ({ id: rule.id, source: rule.source, text: describeRule(rule) })),
       recentTasks: (this.tasks?.list() ?? []).slice(0, 10).map(task => ({ id: task.id, coder: task.coder, status: task.status, statusLabel: taskStatusLabel(task),
@@ -468,12 +494,12 @@ export class CodersManager {
       this.login = undefined;
     } else if (method === 'clear-secret') {
       const coder = input.coder;
-      if (coder !== 'codex' && coder !== 'claude' && coder !== 'gemini') throw new ChannelError('invalid_configuration');
+      if (coder !== 'codex' && coder !== 'claude' && coder !== 'gemini' && coder !== 'antigravity') throw new ChannelError('invalid_configuration');
       this.settings = await this.deps.store.clearSecret(input.revision as number, coder);
       this.login = undefined;
     } else if (method === 'install') {
       const coder = input.coder;
-      if (coder !== 'codex' && coder !== 'claude' && coder !== 'gemini') throw new ChannelError('invalid_configuration');
+      if (coder !== 'codex' && coder !== 'claude' && coder !== 'gemini' && coder !== 'antigravity') throw new ChannelError('invalid_configuration');
       if (!Number.isSafeInteger(input.revision) || (input.revision as number) < 0) throw new ChannelError('invalid_revision');
       const settings = await this.load();
       if (input.revision !== settings.revision) throw new ChannelError('configuration_changed');
@@ -512,6 +538,6 @@ export class CodersManager {
     const settings = this.settings ?? await this.load();
     if (coder === 'codex') { this.codexToml = undefined; await this.ensureCodexHome(settings); }
     else if (coder === 'claude') await this.ensureClaudeHome();
-    else await this.ensureGeminiHome(settings);
+    else if (coder === 'gemini') await this.ensureGeminiHome(settings);
   }
 }

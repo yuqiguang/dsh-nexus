@@ -44,6 +44,8 @@ export interface GeminiSettings {
   apiKey: string;
 }
 
+export type AntigravitySettings = Omit<GeminiSettings, 'baseUrl'>;
+
 /** One record in native credentials: coder preferences and their secrets, saved atomically with a revision. */
 export interface CoderSettingsRecord {
   version: 1;
@@ -62,6 +64,7 @@ export interface CoderSettingsRecord {
   codex: CodexSettings;
   claude: ClaudeSettings;
   gemini: GeminiSettings;
+  antigravity: AntigravitySettings;
 }
 
 export interface CoderSettingsInput {
@@ -76,6 +79,7 @@ export interface CoderSettingsInput {
   codex?: unknown;
   claude?: unknown;
   gemini?: unknown;
+  antigravity?: unknown;
 }
 
 export const DEFAULT_NETWORK_DOMAINS = ['registry.npmjs.org'];
@@ -111,7 +115,7 @@ const WIRE_APIS: readonly CodexWireApi[] = ['responses', 'chat'];
 
 export function defaultSettings(): CoderSettingsRecord {
   return { version: 1, revision: 0, defaultCoder: 'codex', maxConcurrent: DEFAULT_CODER_CONCURRENCY,
-    codex: { source: 'managed', apiKey: '' }, claude: { source: 'managed', authHeader: 'auth-token', token: '' }, gemini: { source: 'managed', apiKey: '' } };
+    codex: { source: 'managed', apiKey: '' }, claude: { source: 'managed', authHeader: 'auth-token', token: '' }, gemini: { source: 'managed', apiKey: '' }, antigravity: { source: 'managed', apiKey: '' } };
 }
 
 function text(value: unknown, max: number): string {
@@ -170,14 +174,16 @@ function decode(raw: unknown): CoderSettingsRecord | undefined {
   const value = structuredClone(raw) as CoderSettingsRecord;
   // Existing v1 records predate Gemini; retain every preference and secret during the additive migration.
   if (value.gemini === undefined) value.gemini = { source: 'managed', apiKey: '' };
-  if (value.version !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 1 || !['codex', 'claude', 'gemini'].includes(value.defaultCoder)
+  if (value.antigravity === undefined) value.antigravity = { source: 'managed', apiKey: '' };
+  if (value.version !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 1 || !['codex', 'claude', 'gemini', 'antigravity'].includes(value.defaultCoder)
     || !value.codex || !value.claude || typeof value.codex.apiKey !== 'string' || typeof value.claude.token !== 'string'
     || !SOURCES.includes(value.codex.source) || !SOURCES.includes(value.claude.source) || !HEADERS.includes(value.claude.authHeader)
     || !value.gemini || Array.isArray(value.gemini) || typeof value.gemini.apiKey !== 'string' || !SOURCES.includes(value.gemini.source)
+    || !value.antigravity || Array.isArray(value.antigravity) || typeof value.antigravity.apiKey !== 'string' || !SOURCES.includes(value.antigravity.source)
     || (value.roots !== undefined && (!Array.isArray(value.roots) || !value.roots.every(root => typeof root === 'string')))) {
     throw new ChannelError('invalid_saved_record');
   }
-  for (const coder of ['codex', 'claude', 'gemini'] as const) {
+  for (const coder of ['codex', 'claude', 'gemini', 'antigravity'] as const) {
     if (value[coder].managedVersion !== undefined && !isManagedVersion(value[coder].managedVersion)) throw new ChannelError('invalid_saved_record');
   }
   if (value.securityMode !== undefined && !['standard', 'strict', 'full'].includes(value.securityMode)) throw new ChannelError('invalid_saved_record');
@@ -204,14 +210,16 @@ export interface CoderSettingsView {
   codex: Omit<CodexSettings, 'apiKey'> & { apiKeyConfigured: boolean };
   claude: Omit<ClaudeSettings, 'token'> & { tokenConfigured: boolean };
   gemini: Omit<GeminiSettings, 'apiKey'> & { apiKeyConfigured: boolean };
+  antigravity: Omit<AntigravitySettings, 'apiKey'> & { apiKeyConfigured: boolean };
 }
 
 export function redact(settings: CoderSettingsRecord): CoderSettingsView {
   const { apiKey, ...codex } = settings.codex;
   const { token, ...claude } = settings.claude;
   const { apiKey: geminiKey, ...gemini } = settings.gemini;
+  const { apiKey: antigravityKey, ...antigravity } = settings.antigravity;
   return { reviewPolicy: reviewPolicy(settings.reviewPolicy), securityMode: settings.securityMode ?? 'standard', revision: settings.revision, defaultCoder: settings.defaultCoder, maxTaskMinutes: settings.maxTaskMinutes ?? 60, maxConcurrent: coderConcurrency(settings.maxConcurrent), autoApproveSafe: settings.autoApproveSafe ?? true, allowedNetworkDomains: networkDomains(settings.allowedNetworkDomains), ...(settings.roots ? { roots: [...settings.roots] } : {}),
-    codex: { ...codex, apiKeyConfigured: apiKey.length > 0 }, claude: { ...claude, tokenConfigured: token.length > 0 }, gemini: { ...gemini, apiKeyConfigured: geminiKey.length > 0 } };
+    codex: { ...codex, apiKeyConfigured: apiKey.length > 0 }, claude: { ...claude, tokenConfigured: token.length > 0 }, gemini: { ...gemini, apiKeyConfigured: geminiKey.length > 0 }, antigravity: { ...antigravity, apiKeyConfigured: antigravityKey.length > 0 } };
 }
 
 /** Coder preferences and secrets in native credentials; revision-checked like the channel connections. */
@@ -229,9 +237,10 @@ export class CoderSettingsStore {
     const codexInput = record(input.codex);
     const claudeInput = record(input.claude);
     const geminiInput = record(input.gemini);
+    const antigravityInput = record(input.antigravity);
     const next = (previous: CoderSettingsRecord): CoderSettingsRecord => ({
       version: 1, revision: previous.revision + 1, reviewPolicy: reviewPolicy(input.reviewPolicy === undefined ? previous.reviewPolicy : input.reviewPolicy), securityMode: oneOf(input.securityMode, ['standard', 'strict', 'full'] as const, previous.securityMode ?? 'standard'), autoApproveSafe: (input.autoApproveSafe as boolean | undefined) ?? previous.autoApproveSafe ?? true, maxTaskMinutes: taskMinutes(input.maxTaskMinutes ?? previous.maxTaskMinutes), allowedNetworkDomains: networkDomains(input.allowedNetworkDomains ?? previous.allowedNetworkDomains),
-      defaultCoder: oneOf(input.defaultCoder, ['codex', 'claude', 'gemini'] as const, previous.defaultCoder),
+      defaultCoder: oneOf(input.defaultCoder, ['codex', 'claude', 'gemini', 'antigravity'] as const, previous.defaultCoder),
       ...(previous.projectRoot ? { projectRoot: previous.projectRoot } : {}),
       maxConcurrent: coderConcurrency(input.maxConcurrent === undefined ? previous.maxConcurrent : input.maxConcurrent),
       ...(rootsInput(input.roots) ? { roots: rootsInput(input.roots) } : {}),
@@ -258,6 +267,12 @@ export class CoderSettingsStore {
         ...(endpointUrl(geminiInput.baseUrl) ? { baseUrl: endpointUrl(geminiInput.baseUrl) } : {}),
         apiKey: text(geminiInput.apiKey, 4096) || previous.gemini.apiKey,
       },
+      antigravity: input.antigravity === undefined ? previous.antigravity : {
+        source: oneOf(antigravityInput.source, SOURCES, previous.antigravity.source),
+        ...managedVersion(antigravityInput.managedVersion === undefined ? previous.antigravity.managedVersion : antigravityInput.managedVersion),
+        ...(optional(antigravityInput.model, 128) ? { model: optional(antigravityInput.model, 128) } : {}),
+        apiKey: text(antigravityInput.apiKey, 4096) || previous.antigravity.apiKey,
+      },
     });
     const result = await this.records.modify(SETTINGS_KEY, async current => {
       const previous = decode(current) ?? defaultSettings();
@@ -274,6 +289,7 @@ export class CoderSettingsStore {
       if (previous.revision !== expectedRevision) throw new ChannelError('configuration_changed');
       return coder === 'codex' ? { ...previous, revision: previous.revision + 1, codex: { ...previous.codex, apiKey: '' } }
         : coder === 'gemini' ? { ...previous, revision: previous.revision + 1, gemini: { ...previous.gemini, apiKey: '' } }
+        : coder === 'antigravity' ? { ...previous, revision: previous.revision + 1, antigravity: { ...previous.antigravity, apiKey: '' } }
         : { ...previous, revision: previous.revision + 1, claude: { ...previous.claude, token: '' } };
     });
     return decode(result)!;

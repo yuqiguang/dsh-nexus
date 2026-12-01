@@ -14,8 +14,8 @@ export interface GeminiProcess {
 export type GeminiSpawn = (startupCwd: string, launch: GeminiLaunch) => GeminiProcess;
 
 /** ACP uses newline-delimited JSON-RPC. The existing task process supervisor owns every descendant. */
-export const spawnGeminiAcp: GeminiSpawn = (cwd, launch) => {
-  const child = spawnTaskProcess(launch.command, geminiAcpArgs(launch), cwd, launch.env);
+export function spawnAcpProcess(cwd: string, launch: { command: string; args?: string[]; env: NodeJS.ProcessEnv }): GeminiProcess {
+  const child = spawnTaskProcess(launch.command, launch.args ?? [], cwd, launch.env);
   let diagnostic = '';
   const decoder = createOutputDecoder();
   child.stderr.on('data', chunk => { diagnostic = (diagnostic + decoder.push(chunk)).slice(-8000); });
@@ -36,4 +36,6 @@ export const spawnGeminiAcp: GeminiSpawn = (cwd, launch) => {
     write(line) { if (child.stdin.destroyed) throw new Error('Gemini ACP 连接已关闭。'); child.stdin.write(line + '\n'); },
     kill() { stopTaskProcess(child); setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, 5000).unref(); },
   };
-};
+}
+
+export const spawnGeminiAcp: GeminiSpawn = (cwd, launch) => spawnAcpProcess(cwd, { ...launch, args: geminiAcpArgs(launch) });

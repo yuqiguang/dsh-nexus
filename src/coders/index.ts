@@ -54,6 +54,8 @@ import { loadClaudeQuery, runClaudeTask, type ClaudeQuery } from './claude.js';
 import { runCodexTask, type CodexHooks, type CodexSpawn } from './codex.js';
 import type { CodersManager, EffectiveRuntime } from './manager.js';
 import { runGeminiTask } from './gemini.js';
+import { runAntigravityTask, type AntigravityRunDeps } from './antigravity.js';
+import type { AntigravityLaunch } from './antigravity-config.js';
 import type { GeminiSpawn } from './gemini-process.js';
 import type { GeminiLaunch } from './gemini-config.js';
 import { decideLayers } from './decide.js';
@@ -119,6 +121,8 @@ export interface CodersConfig {
   /** Embedded-host/test launch; normal installations resolve Gemini through the manager. */
   geminiLaunch?: GeminiLaunch;
   spawnGemini?: GeminiSpawn;
+  antigravityLaunch?: AntigravityLaunch;
+  spawnAntigravity?: AntigravityRunDeps['spawn'];
   /** Pushes to the chat that dispatched a task without waiting for the user to write first. */
   notifier?: ChannelNotifier;
   /** Registers the `/api/nexus-coder-tasks/*` routes the task panel reads; the plugin passes its authenticated RPC carrier. */
@@ -345,7 +349,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
   });
   /** Roots and default coder as configured right now; settings from the page win over the profile. */
   const runtime = async (mode?: CoderSecurityMode): Promise<EffectiveRuntime> => config.manager ? config.manager.runtime(mode)
-    : { reviewPolicy: config.reviewPolicy, securityMode: mode ?? config.securityMode ?? 'standard', roots: fallbackRoots, defaultCoder: config.defaultCoder ?? 'codex', codex: { command: 'codex', env: process.env, source: 'system' }, claude: { env: { ...process.env, DISABLE_AUTOUPDATER: '1' }, source: 'system' }, gemini: config.geminiLaunch ? { ...config.geminiLaunch, source: 'system' } : { error: 'Gemini CLI 需要在编码工具设置中完成安装和凭据配置。' } };
+    : { reviewPolicy: config.reviewPolicy, securityMode: mode ?? config.securityMode ?? 'standard', roots: fallbackRoots, defaultCoder: config.defaultCoder ?? 'codex', codex: { command: 'codex', env: process.env, source: 'system' }, claude: { env: { ...process.env, DISABLE_AUTOUPDATER: '1' }, source: 'system' }, gemini: config.geminiLaunch ? { ...config.geminiLaunch, source: 'system' } : { error: 'Gemini CLI 需要在编码工具设置中完成安装和凭据配置。' }, antigravity: config.antigravityLaunch ? { ...config.antigravityLaunch, source: 'system' } : { error: 'Antigravity CLI 需要在编码工具设置中完成安装和登录。' } };
   const currentRoots = (): string[] => {
     const settings = config.manager?.current();
     return settings?.roots?.length ? settings.roots : fallbackRoots;
@@ -778,7 +782,8 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     const codex = 'error' in effective.codex ? undefined : effective.codex;
     const claude = 'error' in effective.claude ? undefined : effective.claude;
     const gemini = effective.gemini && !('error' in effective.gemini) ? effective.gemini : undefined;
-    const executionEnv = (task.coder === 'codex' ? codex : task.coder === 'gemini' ? gemini : claude)?.env ?? process.env;
+    const antigravity = effective.antigravity && !('error' in effective.antigravity) ? effective.antigravity : undefined;
+    const executionEnv = (task.coder === 'codex' ? codex : task.coder === 'gemini' ? gemini : task.coder === 'antigravity' ? antigravity : claude)?.env ?? process.env;
     const authorizeCheck = async (argv: string[], command: string): Promise<string[]> => {
       await diagnosticIntegrity(task, runSignal);
       if (task.diagnostic && !task.verificationOnly && (!runEvidence.operations.command || !runEvidence.operations['file-write'])) throw new Error('诊断尚无本轮文件写入和命令成功操作证据，检查未执行。');
@@ -866,6 +871,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
                 ...(codex ? { launch: { command: codex.command, env: codex.env }, ...(codex.model ? { model: codex.model } : {}) } : {}) }) : undefined;
               runner = codexHooks ?? (task.coder === 'gemini'
                 ? runGeminiTask(continued, { instructions, continuation: attempt > 0, ...shared, research, launch: gemini!, ...(config.spawnGemini ? { spawn: config.spawnGemini } : {}) })
+                : task.coder === 'antigravity' ? runAntigravityTask(continued, { instructions, continuation: attempt > 0, ...shared, research, launch: antigravity!, ...(config.spawnAntigravity ? { spawn: config.spawnAntigravity } : {}) })
                 : runClaudeTask(continued, { instructions, continuation: attempt > 0, ...shared, research, query: query!, ...(claude ? { env: claude.env,
                   ...(claude.model ? { model: claude.model } : {}), ...(claude.executable ? { executable: claude.executable } : {}) } : {}) }));
               liveOf.set(task.id, { record: text => activity.record(text), ...(codexHooks ? { steer: codexHooks.steer } : {}) });
@@ -989,7 +995,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     name: 'coder_task',
     description: '将需深入调查、跨模块协调或持续执行的完整编码工作交给 Codex、Claude Code 或 Gemini CLI，在原生后台 job 中执行；用户指定编码工具、后台跟进或宿主独立验收时也使用。范围明确、低风险且当前会话工具可短步骤完成并验证的局部改动直接处理，遵循当前会话权限与审批；相关已有任务优先插话或续接，不与活动任务同时修改同一工作树。派发后报告受理状态，完成通知后读 job_output。权限和预算取自设置并固定，续接不扩大；完全权限关闭执行审批，其他模式按具体操作审核。Gemini 支持标准和完全权限，尚不支持严格沙箱或运行中插话。同一工作树串行，独立工作区按设置并行，依赖须成功且独立验证通过。工具自身重试后，短暂网络故障最多自动续接原会话两次、限流最多四次（间隔递增至 2 分钟）；模型服务拒绝请求（如 400）不要原样重试，先缩短说明或检查配置；额度、认证失败或等待用户超时则暂停，不重新派发绕过限制。重启不自动重放。结束后用 resume_task_id 续接，失败恢复用 retry_task_id，仅复验用 verification_only。',
     parameters: {
-      coder: { type: 'string', enum: ['codex', 'claude', 'gemini'], description: '执行任务的工具：codex、claude（Claude Code）或 gemini（Gemini CLI）。省略时用设置里的默认工具；续接时沿用原任务的工具。' },
+      coder: { type: 'string', enum: ['codex', 'claude', 'gemini', 'antigravity'], description: '执行任务的工具：codex、claude（Claude Code）、gemini（Gemini CLI）或 antigravity（Antigravity CLI）。省略时用设置里的默认工具；续接时沿用原任务的工具。' },
       description: { type: 'string', description: '无计划的新任务必填完整说明。有 plan_step 时省略，系统采用已保存的步骤说明；续接补充内容用 continuation，不重复抄写或修改计划。' },
       continuation: { type: 'string', description: '仅续接或重试时使用，说明剩余工作和停止原因的处理；保留原计划、约束和验收，不代表修改目标或扩大权限。' },
       preflight: { type: 'string', description: '可选的执行前环境自检命令，使用已有脚本；在同样审批和沙箱中运行。失败时不启动编码工具，不代替最终 verify。计划任务从步骤自动取得。' },
@@ -1077,7 +1083,7 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
         if (sameVersion && previous.brief!.acceptance.some(item => !brief!.acceptance.some(next => next.id === item.id))) throw new Error('续接不能缩小本版本的验收范围；要求变化请先修改说明单。');
         const dependsOn = dependencyIds(planned ? [...planned.dependsOn, ...(args.depends_on ?? previous?.dependsOn?.filter(id => { const prior = store.get(id); return !args.retry_task_id || prior?.brief?.id !== briefId || prior?.brief?.revision !== brief?.revision || !planned.step.depends_on.includes(prior?.planStep ?? ''); }) ?? [])] : args.depends_on ?? previous?.dependsOn ?? [], exec.agent.id, id => store.get(id));
         if (dependsOn.some(id => isActive(store.get(id)!) && !completions.has(id))) throw new Error('前置任务尚未受理完成，请稍后重试。');
-        const coder: CoderKind = previous ? previous.coder : args.coder === 'claude' || args.coder === 'codex' || args.coder === 'gemini' ? args.coder : effective.defaultCoder;
+        const coder: CoderKind = previous ? previous.coder : args.coder === 'claude' || args.coder === 'codex' || args.coder === 'gemini' || args.coder === 'antigravity' ? args.coder : effective.defaultCoder;
         if (previous && (previous.permissions?.securityMode ?? 'strict') !== effective.securityMode) effective = await runtime(previous.permissions?.securityMode ?? 'strict');
         const chosen = effective[coder];
         if (!chosen) throw new Error(`${CODER_NAMES[coder]} 尚未配置。`);
@@ -1341,8 +1347,9 @@ export async function installCoders(ctx: Context, config: CodersConfig): Promise
     }
     const savedHomes = brief === true ? undefined : config.manager?.sessionHomes?.();
     const effective = brief === true || savedHomes ? undefined : await runtime(task.permissions?.securityMode);
-    const homes = savedHomes ?? (!effective ? { codex: [], claude: [], gemini: [] } : coderHomes({ ...('error' in effective.codex ? {} : { codex: effective.codex.env }), ...('error' in effective.claude ? {} : { claude: effective.claude.env }),
+    const homes = savedHomes ?? (!effective ? { codex: [], claude: [], gemini: [], antigravity: [] } : coderHomes({ ...('error' in effective.codex ? {} : { codex: effective.codex.env }), ...('error' in effective.claude ? {} : { claude: effective.claude.env }),
       ...(effective.gemini && !('error' in effective.gemini) ? { gemini: effective.gemini.env } : {}) }));
+    if (!savedHomes && effective?.antigravity && !('error' in effective.antigravity)) homes.antigravity = [effective.antigravity.home];
     const nativeGoal = brief === true ? undefined : await readNativeGoal(ctx, task.ownerSession, shutdown.signal);
     return {
       ...(nativeGoal ? { nativeGoal: { ...nativeGoal, ...(task.nativeGoal ? { atDispatch: task.nativeGoal } : {}), relationship: goalRelationship(task.nativeGoal, nativeGoal) },

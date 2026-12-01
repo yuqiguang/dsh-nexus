@@ -119,6 +119,20 @@ Gemini 的 `nexus_coder` 工具提供 `read_file`、`write_file`、`replace_text
 
 Gemini 推荐版本为 `@google/gemini-cli` 0.71.1。本版仅启用 Nexus 私有工具桥，配置及原生会话存储与项目配置隔离。支持标准与完全权限；严格沙箱拒绝派发，运行中插话需先取消再续接。单次文件读写最多 1 MiB、前台命令最多 120 秒，不支持交互式 stdin 或跨调用后台服务；命令退出及取消时回收子进程，模型凭据不传给命令子环境。
 
+## Antigravity CLI
+
+Antigravity 使用独立的 `antigravity` 工具标识和 `agy acp --process-per-session --disable-telemetry --include-default-customizations=false`；Gemini 的旧标识、设置和会话保持独立。当前推荐 1.5.21，原生包从官方平台发布清单取得，校验 SHA-512 与程序实际版本后写入完成标记。所选版本与当前清单不符时停止，不把其他版本当作已安装。安装失败不会启用不完整程序，也不调用 npm 安装 Antigravity。
+
+Nexus 配置在专用 home 的 `.gemini/antigravity-cli/settings.json` 中，禁用原生文件、命令和网页操作，仅允许私有 `nexus_coder` 与 `nexus_web` MCP 工具。工具请求继续经过完整参数审核；未知 ACP 权限或客户端能力请求会停止，不根据展示标题批准执行。原生沙箱不覆盖工具桥，因此严格模式拒绝派发，不自动降级。标准与完全权限均使用受监工管理的前台命令和文件工具，沿用 1 MiB 文件及 120 秒命令限制。
+
+Google API key 只通过进程环境传入，Google OAuth 使用原生系统密钥环。`session/load` 必须恢复原 ID 与同一项目；不支持恢复或返回新会话时停止。指定模型需匹配会话提供的模型选项。取消清理进程及 MCP 桥，并保存原会话用于续接。
+
+Antigravity 私有二进制会话存储由 CLI 自己管理；过程侧栏读取 Nexus 追加的脱敏 ACP JSONL，核验项目、完整会话 ID 和任务时间范围。已保存记录不依赖当前程序、凭据或新任务权限。测试使用本地协议响应与实际文件、命令操作，覆盖原生工具拒绝、提问、取消、原会话续接、独立验收、安装完整性及旧设置兼容。
+
+Linux / Node 24.22.3 下通过类型检查、构建与 969 项回归（零失败、零跳过，包含官方 Gemini 0.71.1 的本地假模型检查）。另以经官方 SHA-512 校验的原生 Antigravity 1.5.21 验证版本、ACP v1 初始化、HTTP MCP 与会话加载能力发现、Google OAuth / API key 认证方式、启动参数及专用 home。构建后可用 `NEXUS_ANTIGRAVITY_CLI=/绝对路径/agy node scripts/check-antigravity-acp.mjs` 重复连接检查；此脚本只发送 `initialize`，不登录、不创建会话、不请求模型。真实 Google 登录、模型调用、官方 CLI 发起的 MCP 工具调用与 Windows/macOS 尚未验收。
+
+托管安装器还使用官方发布清单和完整 1.5.21 安装包的本地流式响应，验证 SHA-512、原生解包、实际程序版本、安装完成标记和管理器检测；安装后的程序通过上述 ACP 连接检查。此项验证不覆盖实际网络下载的稳定性。
+
 ## 重试与显示
 
 工具内部重试和 Nexus 自动续接分别计数。两者共享本次任务的无进展等待计时：自最后一次成功操作起，累计重试等待 5 分钟提醒、10 分钟暂停。审核或用户等待不占此计时；普通状态消息不会把计时清零，成功工具操作会重置它。原有总运行预算和自动续接上限（网络或服务故障两次、限流四次）继续生效，重启不重放任务或审批。

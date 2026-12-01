@@ -14,7 +14,7 @@ import { normalizeClaudeRequest, outputTail, redact } from './normalize.js';
 import { createOutputDecoder } from './decode.js';
 import { spawnTaskProcess, stopTaskProcess, taskProcessCleaned } from './process.js';
 import { CoderQueue } from './queue.js';
-import type { CoderDecision, CoderRequest, TaskRecord } from './types.js';
+import { CODER_NAMES, type CoderDecision, type CoderRequest, type TaskRecord } from './types.js';
 import type { ResearchBridge } from './research.js';
 import type { CodexTurnResult } from './turn-result.js';
 
@@ -85,6 +85,7 @@ async function runCommand(command: string, cwd: string, env: NodeJS.ProcessEnv, 
 
 /** A private, per-run MCP bridge carries complete inputs; native ACP display titles are never treated as execution evidence. */
 export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiToolsDeps, signal: AbortSignal): Promise<ResearchBridge> {
+  const coderName = task.coder === 'gemini' ? 'Gemini' : CODER_NAMES[task.coder];
   const controller = new AbortController(), lifetime = AbortSignal.any([signal, controller.signal]);
   const token = randomBytes(32).toString('hex'), sessions = new Set<Server>(), running = new Set<Promise<unknown>>();
   const operations = new CoderQueue(1);
@@ -134,7 +135,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
         if (!result.bytesWritten) throw new Error('文件写入未完成。');
         offset += result.bytesWritten;
       }
-      deps.onActivity?.(`Gemini 写入：${relative(task.cwd, real) || basename(real)}`);
+      deps.onActivity?.(`${coderName} 写入：${relative(task.cwd, real) || basename(real)}`);
       deps.onSuccess?.('file-write');
     } finally { await file.close(); }
   };
@@ -170,7 +171,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
       if (!isInside(task.cwd, directory)) throw new Error('命令目录必须在任务目录内。');
       await authorized('Bash', { command: input.command, cwd: directory }, active);
       if (await canonical(resolve(task.cwd, input.directory ?? '.')) !== directory) throw new Error('命令目录在审核期间发生变化。');
-      deps.onActivity?.(`Gemini 命令：${redact(input.command).slice(0, 160)}`);
+      deps.onActivity?.(`${coderName} 命令：${redact(input.command).slice(0, 160)}`);
       const result = await runCommand(input.command, directory, deps.env, active);
       if (result.ok) deps.onSuccess?.('command'); else deps.onFailure?.(`command:${input.command}`);
       const output = commandMentionsEnvironment(input.command) ? '环境配置内容已隐藏。' : outputTail(result.output);
@@ -197,7 +198,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
         const call = (async () => {
           const name = request.params.name as keyof typeof schemas;
           const parsed = Object.hasOwn(schemas, name) ? schemas[name].safeParse(request.params.arguments ?? {}) : undefined;
-          if (!parsed?.success) return { isError: true, content: [{ type: 'text' as const, text: '无效的 Gemini 工具参数。' }] };
+          if (!parsed?.success) return { isError: true, content: [{ type: 'text' as const, text: `无效的 ${coderName} 工具参数。` }] };
           const active = AbortSignal.any([lifetime, extra.signal]);
           try { return { content: [{ type: 'text' as const, text: await execute(name, parsed.data, active, order) }] }; }
           catch (error) { return { isError: true, content: [{ type: 'text' as const, text: active.aborted ? '任务操作已取消。' : redact((error as Error).message).slice(0, 2000) }] }; }

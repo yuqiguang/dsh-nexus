@@ -38,7 +38,7 @@ export class CoderDiagnostics {
       description: '查看当前会话编码任务的真实运行诊断。用户主动要求测试工具时用 start，在当前工作区新建小型样例目录并通过现有 coder_task 执行文件与命令操作，沿用当前权限和审批，产生实际模型用量；不测试真实渠道、服务器或全部业务。样例完成后用 resume 测试同一编码会话续接。取消使用原任务的 job_kill 或任务页。配置准备、会话创建、模型运行、实际操作和独立验证分别报告。',
       parameters: { action: { type: 'string', enum: ['report', 'start', 'resume'], required: true },
         task_id: { type: 'string', description: 'report 可省略，查看当前会话最近任务；resume 必填诊断样例的最新任务。' },
-        coder: { type: 'string', enum: ['codex', 'claude', 'gemini'], description: 'start 的工具，省略沿用设置。' } },
+        coder: { type: 'string', enum: ['codex', 'claude', 'gemini', 'antigravity'], description: 'start 的工具，省略沿用设置。' } },
       output: { schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string', required: true }, task_id: { type: 'string' } } },
         render: (_args, value) => [{ type: 'text', text: value.text }] },
       execute: (args, exec) => this.execute(args, exec),

@@ -418,7 +418,7 @@ async function manager(options: { codexOnPath?: boolean; claudeOnPath?: boolean;
   if (options.claudeOnPath) { await writeFile(join(bin, 'claude'), '#!/bin/sh\necho "2.1.258 (Claude Code)"\n'); await chmod(join(bin, 'claude'), 0o755); }
   if (options.geminiOnPath) { await writeFile(join(bin, 'gemini'), '#!/bin/sh\necho "0.71.1"\n'); await chmod(join(bin, 'gemini'), 0o755); }
   const npmCalls: string[] = [];
-  const npm: NpmRunner = async args => { npmCalls.push(args.join(' ')); const coder = installer.installing()!; const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).dependencies[MANAGED_PACKAGES[coder].name]; await fakeManaged(root, coder, { version }); await rm(join(root, 'installed', `${coder}.json`)); return { code: 0 }; };
+  const npm: NpmRunner = async args => { npmCalls.push(args.join(' ')); const coder = installer.installing()!; if (coder === 'antigravity') throw new Error('native installer must not invoke npm'); const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).dependencies[MANAGED_PACKAGES[coder].name]; await fakeManaged(root, coder, { version }); await rm(join(root, 'installed', `${coder}.json`)); return { code: 0 }; };
   let instance!: CodersManager;
   const installer = new CoderInstaller(layout, npm, coder => instance.afterInstall(coder), Date.now, host);
   const env = { PATH: bin, HOME: '/home/fixture', ...options.env };
