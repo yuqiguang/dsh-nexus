@@ -121,7 +121,9 @@ Gemini 推荐版本为 `@google/gemini-cli` 0.71.1。本版仅启用 Nexus 私�
 
 ## Antigravity CLI
 
-Antigravity 使用独立的 `antigravity` 工具标识和 `agy acp --process-per-session --disable-telemetry --include-default-customizations=false`；Gemini 的旧标识、设置和会话保持独立。当前推荐 1.5.21，原生包从官方平台发布清单取得，校验 SHA-512 与程序实际版本后写入完成标记。所选版本与当前清单不符时停止，不把其他版本当作已安装。安装失败不会启用不完整程序，也不调用 npm 安装 Antigravity。
+Antigravity 使用独立的 `antigravity` 工具标识和 `agy acp --process-per-session --disable-telemetry --include-default-customizations=false`；Gemini 的旧标识、设置和会话保持独立。当前推荐 1.5.30，原生包从官方平台发布清单取得，校验 SHA-512 与程序实际版本后写入完成标记。所选版本与当前清单不符时停止，不把其他版本当作已安装。安装失败不会启用不完整程序，也不调用 npm 安装 Antigravity。
+
+0.2.79 起，在 Antigravity 设置中填写可选 Base URL，支持托管与系统安装，地址须为不含账号密码、查询参数或片段的 HTTP(S) URL。地址通过官方 CLI 支持的 `GOOGLE_GEMINI_BASE_URL` 传入，服务须兼容 Gemini API。自定义端点需要 Gemini API key；系统安装可按原有规则读取 DSH 启动环境中的密钥，托管安装使用已保存密钥。清空地址并保存后恢复官方端点，不继承环境中的端点覆盖；旧客户端省略该字段时保留已有地址。Google OAuth 用于地址留空的官方服务。
 
 Nexus 配置在专用 home 的 `.gemini/antigravity-cli/settings.json` 中，禁用原生文件、命令和网页操作，仅允许私有 `nexus_coder` 与 `nexus_web` MCP 工具。工具请求继续经过完整参数审核；未知 ACP 权限或客户端能力请求会停止，不根据展示标题批准执行。原生沙箱不覆盖工具桥，因此严格模式拒绝派发，不自动降级。标准与完全权限均使用受监工管理的前台命令和文件工具，沿用 1 MiB 文件及 120 秒命令限制。
 

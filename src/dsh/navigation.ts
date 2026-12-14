@@ -12,6 +12,14 @@ const modelName = (model: ModelSelection) => `${safe(model.provider)}/${safe(mod
 const MODEL_NOTICE = '只切换聊天助手；已派发的编码任务不变。DSH 同时会保存新会话的默认模型。';
 const BUSY = '当前或目标会话仍在执行、等待审批或回答，请先完成或取消后再切换。';
 
+/** Model catalogs moved from sessionController to modelController in DSH 0.3. */
+interface ModelCatalog {
+  default: ModelSelection;
+  routableProviders: readonly string[];
+  groups: readonly { id: string; models: readonly { id: string }[] }[];
+  failures: readonly unknown[];
+}
+
 /** Host reminder edits park an informational next-step notice without waking work. */
 function actionableStep(message: unknown): boolean {
   if (!message || typeof message !== 'object') return true;
@@ -87,7 +95,10 @@ export class ChannelNavigation {
       return `已切换到会话 ${command.value}，后续消息将沿用这个会话的上下文。原有任务仍留在各自会话中。`;
     }
 
-    const catalog = await this.ctx.sessionController.modelCatalog();
+    const models = this.ctx.get?.('modelController') as { catalog(): Promise<ModelCatalog> } | undefined;
+    const legacy = this.ctx.sessionController as unknown as { modelCatalog?: () => Promise<ModelCatalog> };
+    if (!models && typeof legacy.modelCatalog !== 'function') return 'DSH 模型目录暂不可用，请检查电脑端的模型配置。';
+    const catalog = models ? await models.catalog() : await legacy.modelCatalog!();
     const choices = catalog.groups.filter(group => catalog.routableProviders.includes(group.id))
       .flatMap(group => group.models.map(model => ({ provider: group.id, model: model.id })));
     if (command.kind === 'models') {

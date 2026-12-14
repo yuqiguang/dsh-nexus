@@ -7,7 +7,7 @@ export const MANAGED_PACKAGES: Record<CoderKind, { name: string; version: string
   codex: { name: '@openai/codex', version: '0.155.1' },
   claude: { name: '@anthropic-ai/claude-agent-sdk', version: '0.3.273' },
   gemini: { name: '@google/gemini-cli', version: '0.71.1' },
-  antigravity: { name: 'antigravity-cli', version: '1.5.21' },
+  antigravity: { name: 'antigravity-cli', version: '1.5.30' },
 };
 
 /** Exact releases only: no tags, ranges, URLs, or build metadata (Codex adds a platform suffix). */

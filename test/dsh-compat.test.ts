@@ -14,6 +14,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+test('DSH 0.3 model menus use the separate model controller and retain only routable models', async () => {
+  let reads = 0;
+  const ctx = { get: (name: string) => name === 'modelController' ? { catalog: async () => {
+    reads++; return { default: { provider: 'active', model: 'chat' }, routableProviders: ['active'], failures: [],
+      groups: [{ id: 'active', models: [{ id: 'chat' }] }, { id: 'disabled', models: [{ id: 'hidden' }] }] };
+  } } : undefined, sessionController: {} } as unknown as Context;
+  const navigation = new ChannelNavigation(ctx, '/unused', undefined, new AbortController().signal, Date.now, async () => false, () => {});
+  const menu = await navigation.run('base', 'chat', { kind: 'models' });
+  assert.equal(reads, 1); assert.match(menu, /1\. active\/chat/); assert.doesNotMatch(menu, /hidden|disabled/);
+});
+
 test('channel session menus accept optional title projections without rendering malformed values', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'nexus-title-projection-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));

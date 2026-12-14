@@ -32,7 +32,7 @@ const layout = managedLayout(join(dshHome, 'nexus-coders'));
 const env = { ...process.env, DSH_HOME: dshHome, NODE_OPTIONS: networkNodeOptions() }; delete env.CLAUDECODE;
 const runtime = await new CodersManager({ store, layout, profileRoots: [resolve('..')], installer: new CoderInstaller(layout), env }).runtime();
 // This explicit diagnostic uses the standard provider defaults; production uses ctx.web's configured providers.
-const search = new DeepSeekSearchProvider(() => ({ resolveApiKey: async () => credentials.refs.get('DEEPSEEK_API_KEY'), baseURL: DEEPSEEK_DEFAULT_BASE_URL,
+const search = new DeepSeekSearchProvider(() => ({ apiKey: credentials.refs.get('DEEPSEEK_API_KEY'), baseURL: DEEPSEEK_DEFAULT_BASE_URL,
   model: DEEPSEEK_DEFAULT_MODEL, apiVersion: '2023-06-01', maxTokens: 2048, maxUses: 1 }));
 const fetcher = new HttpFetchProvider({ maxResponseBytes: 1048576, maxBodyChars: 100000, timeoutMs: 30000, maxRedirects: 3, userAgent: DEFAULT_USER_AGENT });
 const requested = process.argv.find(arg => arg.startsWith('--coder='))?.slice(8);

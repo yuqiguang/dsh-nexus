@@ -44,7 +44,7 @@ export interface GeminiSettings {
   apiKey: string;
 }
 
-export type AntigravitySettings = Omit<GeminiSettings, 'baseUrl'>;
+export type AntigravitySettings = GeminiSettings;
 
 /** One record in native credentials: coder preferences and their secrets, saved atomically with a revision. */
 export interface CoderSettingsRecord {
@@ -271,6 +271,8 @@ export class CoderSettingsStore {
         source: oneOf(antigravityInput.source, SOURCES, previous.antigravity.source),
         ...managedVersion(antigravityInput.managedVersion === undefined ? previous.antigravity.managedVersion : antigravityInput.managedVersion),
         ...(optional(antigravityInput.model, 128) ? { model: optional(antigravityInput.model, 128) } : {}),
+        ...(endpointUrl(antigravityInput.baseUrl === undefined ? previous.antigravity.baseUrl : antigravityInput.baseUrl)
+          ? { baseUrl: endpointUrl(antigravityInput.baseUrl === undefined ? previous.antigravity.baseUrl : antigravityInput.baseUrl) } : {}),
         apiKey: text(antigravityInput.apiKey, 4096) || previous.antigravity.apiKey,
       },
     });

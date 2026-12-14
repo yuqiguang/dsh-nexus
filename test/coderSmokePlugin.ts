@@ -299,6 +299,9 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     await bridge.receive(inbound('status-running', '状态'));
     assert.match(texts.at(-1)!, /已完成/);
     claude.releaseGate();
+    // The routine command performs native model review before the push can ask the user.
+    // Give that review its own bounded wait instead of spending the question delivery budget on it.
+    await until(() => claude.decisions.length === 2, 'routine command review did not finish', 30_000);
     const prompts = () => texts.filter(text => text.startsWith('需要你补充信息'));
     await until(() => prompts().length === 1, 'coder escalation not presented', 10_000);
     const prompt = prompts()[0]!;

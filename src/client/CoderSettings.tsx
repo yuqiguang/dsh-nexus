@@ -41,7 +41,7 @@ interface Draft {
   codex: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; wireApi: 'responses' | 'chat'; apiKey: string };
   claude: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; authHeader: 'auth-token' | 'api-key'; token: string };
   gemini: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; apiKey: string };
-  antigravity: VersionDraft & { source: 'managed' | 'system'; model: string; apiKey: string };
+  antigravity: VersionDraft & { source: 'managed' | 'system'; model: string; baseUrl: string; apiKey: string };
 }
 
 function fromView(view: CodersView): Draft {
@@ -50,7 +50,7 @@ function fromView(view: CodersView): Draft {
     codex: { managedVersion: settings.codex.managedVersion ?? '', versionChoice: settings.codex.managedVersion ? 'custom' : 'recommended', source: settings.codex.source, model: settings.codex.model ?? '', baseUrl: settings.codex.baseUrl ?? '', wireApi: settings.codex.wireApi ?? 'responses', apiKey: '' },
     claude: { managedVersion: settings.claude.managedVersion ?? '', versionChoice: settings.claude.managedVersion ? 'custom' : 'recommended', source: settings.claude.source, model: settings.claude.model ?? '', baseUrl: settings.claude.baseUrl ?? '', authHeader: settings.claude.authHeader, token: '' },
     gemini: { managedVersion: settings.gemini.managedVersion ?? '', versionChoice: settings.gemini.managedVersion ? 'custom' : 'recommended', source: settings.gemini.source, model: settings.gemini.model ?? '', baseUrl: settings.gemini.baseUrl ?? '', apiKey: '' },
-    antigravity: { managedVersion: settings.antigravity?.managedVersion ?? '', versionChoice: settings.antigravity?.managedVersion ? 'custom' : 'recommended', source: settings.antigravity?.source ?? 'managed', model: settings.antigravity?.model ?? '', apiKey: '' } };
+    antigravity: { managedVersion: settings.antigravity?.managedVersion ?? '', versionChoice: settings.antigravity?.managedVersion ? 'custom' : 'recommended', source: settings.antigravity?.source ?? 'managed', model: settings.antigravity?.model ?? '', baseUrl: settings.antigravity?.baseUrl ?? '', apiKey: '' } };
 }
 
 function ManagedVersion({ coder, value, disabled, change }: {
@@ -241,7 +241,7 @@ export function CoderSettings({ api = coderApi, navigation, close }: { api?: Cod
       codex: { managedVersion: codex.versionChoice === 'custom' ? codex.managedVersion.trim() : '', source: codex.source, model: codex.model, baseUrl: codex.baseUrl, wireApi: codex.wireApi, ...(codex.apiKey ? { apiKey: codex.apiKey } : {}) },
       claude: { managedVersion: claude.versionChoice === 'custom' ? claude.managedVersion.trim() : '', source: claude.source, model: claude.model, baseUrl: claude.baseUrl, authHeader: claude.authHeader, ...(claude.token ? { token: claude.token } : {}) },
       gemini: { managedVersion: gemini.versionChoice === 'custom' ? gemini.managedVersion.trim() : '', source: gemini.source, model: gemini.model, baseUrl: gemini.baseUrl, ...(gemini.apiKey ? { apiKey: gemini.apiKey } : {}) },
-      antigravity: { managedVersion: antigravity.versionChoice === 'custom' ? antigravity.managedVersion.trim() : '', source: antigravity.source, model: antigravity.model, ...(antigravity.apiKey ? { apiKey: antigravity.apiKey } : {}) } } })) setDirty(false);
+      antigravity: { managedVersion: antigravity.versionChoice === 'custom' ? antigravity.managedVersion.trim() : '', source: antigravity.source, model: antigravity.model, baseUrl: antigravity.baseUrl, ...(antigravity.apiKey ? { apiKey: antigravity.apiKey } : {}) } } })) setDirty(false);
   };
   const installing = view.install?.phase === 'installing';
   const activeInstall = startingInstall ?? (installing ? view.install?.coder : undefined);
@@ -403,6 +403,10 @@ export function CoderSettings({ api = coderApi, navigation, close }: { api?: Cod
         <label htmlFor="antigravity-model">模型（可选）</label>
         <input id="antigravity-model" maxLength={128} value={draft.antigravity.model} disabled={busy} autoComplete="off" placeholder="留空使用 Antigravity CLI 默认模型"
           onChange={event => edit(d => ({ ...d, antigravity: { ...d.antigravity, model: event.target.value } }))} />
+        <label htmlFor="antigravity-endpoint">Base URL（可选）</label>
+        <input id="antigravity-endpoint" maxLength={512} value={draft.antigravity.baseUrl} disabled={busy} autoComplete="off" placeholder="留空使用 Google 官方服务"
+          onChange={event => edit(d => ({ ...d, antigravity: { ...d.antigravity, baseUrl: event.target.value } }))} />
+        <p className="nexus-channel-hint">填写兼容 Gemini API 的服务地址，并配置 Gemini API key。留空使用官方服务或 Google 登录。</p>
         <label htmlFor="antigravity-key">Gemini API key</label>
         <input id="antigravity-key" type="password" maxLength={4096} value={draft.antigravity.apiKey} disabled={busy} autoComplete="new-password"
           placeholder={view.settings.antigravity.apiKeyConfigured ? '已保存，留空保留当前密钥' : '输入 Gemini API key，或在下方登录 Google'}

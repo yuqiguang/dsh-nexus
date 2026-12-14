@@ -43,7 +43,7 @@ export function ProjectDeployments({ sourceTaskId, ownerSession, api = deploymen
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const pending = useRef(false), mounted = useRef(true), controller = useRef<AbortController>();
+  const pending = useRef(false), mounted = useRef(true), controller = useRef<AbortController | undefined>(undefined);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort(); }; }, []);
   useEffect(() => {
     const abort = new AbortController(); let reading = false;

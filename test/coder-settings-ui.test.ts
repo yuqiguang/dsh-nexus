@@ -87,6 +87,29 @@ test('settings display explicit profile restrictions without presenting them as 
   assert.equal(ui.field('coders-roots').value, '');
 });
 
+test('Antigravity Base URL loads, saves and clears independently from Gemini and preserves stored keys', async t => {
+  let view = initial(); const saves: any[] = [];
+  view.settings.antigravity = { source: 'system', baseUrl: 'https://existing.example/google', apiKeyConfigured: true };
+  view.settings.gemini = { source: 'managed', baseUrl: 'https://gemini.example', apiKeyConfigured: true };
+  const ui = await page(t, async (method, payload: any) => {
+    if (method === 'save') {
+      saves.push(payload.config);
+      view = { ...view, settings: { ...view.settings, revision: view.settings.revision + 1,
+        antigravity: { ...view.settings.antigravity, baseUrl: payload.config.antigravity.baseUrl } } };
+    }
+    return structuredClone(view);
+  });
+  assert.equal(ui.field('antigravity-endpoint').value, 'https://existing.example/google');
+  assert.equal(ui.field('antigravity-key').value, '');
+  await ui.enter('antigravity-endpoint', 'http://127.0.0.1:8080/google'); await ui.submit();
+  assert.equal(saves[0].antigravity.baseUrl, 'http://127.0.0.1:8080/google');
+  assert.equal(saves[0].antigravity.apiKey, undefined);
+  assert.equal(saves[0].gemini.baseUrl, 'https://gemini.example');
+  assert.equal(ui.field('antigravity-endpoint').value, saves[0].antigravity.baseUrl);
+  await ui.enter('antigravity-endpoint', ''); await ui.submit();
+  assert.equal(saves[1].antigravity.baseUrl, '');
+});
+
 test('readiness distinguishes missing credentials and preserves task navigation without project controls', async t => {
   const view = initial();
   view.codex.credentialState = 'missing';

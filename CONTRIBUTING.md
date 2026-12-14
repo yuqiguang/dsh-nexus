@@ -10,7 +10,7 @@
 
 ## 修改与验证
 
-默认开发宿主为 DSH 0.2.2-rc.5，需要 Node.js 24.9.0 或更新版本。按顺序运行：
+默认开发宿主为 DSH 0.3.0-rc.2，Node.js 需要满足 `^24.22.3 || >=26.13.1`。按顺序运行：
 
 ```bash
 npm ci
@@ -27,12 +27,15 @@ Gemini 原生协议测试默认跳过；将 `NEXUS_GEMINI_CLI` 指向推荐版�
 
 ```bash
 npm run compat -- --version 0.2.2-rc.5 --smoke
+npm run compat -- --version 0.3.0-rc.2 --smoke
 npm run compat -- --version 0.2.1-rc.2 --version 0.2.2-rc.5 --smoke
 # 先切换到满足预览宿主要求的 Node，再运行：
 npm run compat -- --version 0.2.3-alpha.3 --smoke
 ```
 
-命令在新的临时源码快照中安装同版本宿主包及其 Cordis、zod、React 和 React DOM，依次执行类型检查、构建、完整测试、四个插件入口加载和可选的原生集成检查。保留原插件兼容范围，并保留非宿主依赖锁定结果；日志与覆盖报告的位置会输出到终端。省略 `--smoke` 时不运行原生集成；npm 和 pnpm 缓存均已准备时可加 `--offline`。运行 Node 版本必须满足目标宿主要求：0.2.2-rc.5 要求至少 24.9.0；0.2.3-alpha.3 要求 `^24.22.3 || >=26.13.1`，并使用 Cordis 4.2.0-alpha.2 与 React/React DOM 19.3.1 起的 19.x。默认开发依赖仍使用候选版及 React 18.3.1。GitHub 的 **DSH compatibility** 工作流可手动运行各版本的同一流程，报告不包含真实账号、桌面或生产服务器验收。
+命令在新的临时源码快照中安装同版本宿主包及其 Cordis、zod、React 和 React DOM，依次执行类型检查、构建、完整测试、四个插件入口加载和可选的原生集成检查。保留插件兼容范围，并保留非宿主依赖锁定结果；日志与覆盖报告的位置会输出到终端。省略 `--smoke` 时不运行原生集成；npm 和 pnpm 缓存均已准备时可加 `--offline`。运行 Node 版本必须满足目标宿主要求：0.2.2-rc.5 要求至少 24.9.0；0.2.3-alpha.3 与 0.3.0-rc.2 要求 `^24.22.3 || >=26.13.1`，使用 React/React DOM 19.3.1 起的 19.x；默认开发 Cordis 为 4.2.0，旧预览宿主使用 4.2.0-alpha.2。GitHub 的 **DSH compatibility** 工作流可手动运行各版本的同一流程，报告不包含真实账号、桌面或生产服务器验收。
+
+Antigravity 原生端点检查可用 `NEXUS_ANTIGRAVITY_CLI=/绝对路径/agy node --test dist/test/antigravity-native.test.js` 运行。它仅使用本地 HTTP 服务与虚构密钥，验证官方 CLI 将模型请求、路径前缀与 API key 发往自定义 Base URL，以及拒绝认证时的密钥脱敏；不登录或联系真实模型账号。
 
 SSH 部署集成调用本机 OpenSSH `ssh`、`scp`，连接隔离的回环 SSH 服务和 HTTP 示例应用，检查两次发布、应用回退、失败、取消、断线核对和恢复。测试机需要这些 OpenSSH 客户端；原生发布实际采用的上传协议以报告记录为准，生产服务器需另行验收。
 

@@ -133,6 +133,12 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     const agent = ctx.agents.get(current)!;
     await bridge.drain();
     assert.equal(texts.filter(text => text.startsWith(`[历史微信会话 ${earlier}]\n提醒：喝水\n`)).length, 1);
+    // DSH dispatches the model before committing the task status and durable receipt.
+    // A fast local model can deliver its channel reply while that commit is still pending.
+    await until(async () => {
+      const task = (await smokeSchedules(ctx)).find(record => record.id === beforeTask.id);
+      return task?.status === smokeInactiveStatus(ctx) && !!task.lastDelivery;
+    }, 'native reminder status and delivery receipt were not committed', 10_000);
     const delivered = (await smokeSchedules(ctx)).find(record => record.id === beforeTask.id)!;
     assert.equal(delivered.sessionId, earlier);
     assert.equal(delivered.status, smokeInactiveStatus(ctx));

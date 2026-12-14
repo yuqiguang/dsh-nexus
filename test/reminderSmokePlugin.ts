@@ -162,7 +162,8 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       const agent = ctx.agents.get(sessionId)!;
       await agent.whenIdle();
       await bridge.drain();
-      assert.equal(texts.at(-1), '好，两秒后提醒你带合同。');
+      // The two-second reminder may already have run when the whole Agent becomes idle.
+      assert.equal(texts[0], '好，两秒后提醒你带合同。');
       // The persona replaces both upstream identity lines; the preset's suffix and the tool guidance stay.
       // DSH 0.2.1 moved the working directory from the preset suffix into a required context contribution,
       // so the suffix is represented here by its file-reference guidance.
@@ -170,11 +171,12 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       assert.doesNotMatch(model.systemText, /powered by DeepSeek Harness|coding agent powered by/);
       assert.match(model.systemText, /Tokens prefixed with @ are paths the user explicitly referenced/);
       assert.match(model.systemText, /schedule_create/);
-      await bridge.receive(inbound('s1', '状态'));
-      assert.match(texts.at(-1)!, /待触发的提醒（1）/);
-      assert.match(texts.at(-1)!, /schedule-/);
       // The reminder fires into the idle agent; the model's reply is pushed with no user message.
       await until(() => texts.some(text => text === '提醒：带合同'), 'reminder was not pushed to the channel', 20_000);
+      await until(async () => {
+        const task = (await smokeSchedules(ctx)).find(record => record.sessionId === sessionId && record.prompt === '带合同');
+        return task?.status === smokeInactiveStatus(ctx) && !!task.lastDelivery;
+      }, 'short reminder status and receipt were not committed', 10_000);
       assert.equal(model.reminders.length, 1);
       assert.match(model.reminders[0]!, /\[SCHEDULE REMINDER(?: BATCH)?\]/);
       await bridge.receive(inbound('s2', '状态'));
@@ -185,6 +187,8 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
       await bridge.drain();
       assert.equal(texts.at(-1), '已建立监控。');
       await bridge.receive(inbound('s3', '状态'));
+      assert.match(texts.at(-1)!, /待触发的提醒（1）/);
+      assert.match(texts.at(-1)!, /schedule-/);
       assert.match(texts.at(-1)!, /每 5 分钟/);
       assert.equal((await fetch(`${origin}/api/nexus-assistant/list`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
       let view = await rpc('list');
@@ -291,6 +295,10 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     await bridge.drain();
     assert.equal(texts.at(-1), '收到。');
     await until(() => texts.some(text => text.startsWith(`[历史微信会话 ${sessionId}]\n提醒：交报告\n`)), 'reminder carried into the new generation did not fire', 20_000);
+    await until(async () => {
+      const task = (await smokeSchedules(ctx)).find(record => record.sessionId === sessionId && record.prompt === '交报告');
+      return task?.status === smokeInactiveStatus(ctx) && !!task.lastDelivery;
+    }, 'native reminder status and receipt were not committed', 10_000);
     const delivered = (await smokeSchedules(ctx)).find(record => record.prompt === '交报告');
     assert.equal(delivered?.sessionId, sessionId);
     assert.equal(delivered?.status, smokeInactiveStatus(ctx));
@@ -318,6 +326,8 @@ export async function apply(ctx: Context, config: { phase: number; workspace: st
     assert.equal(changed.timeZone, 'UTC');
     assert.equal((await automation({ action: 'update', id: daily.id, revision: observed.revision, title: 'stale' })).code, 'schedule_conflict');
     await until(() => texts.some(text => text.startsWith(`[历史微信会话 ${sessionId}]\n本地检查完成：已生成检查结果。\n`)), 'daily automation did not execute in original session and deliver its result', 20_000);
+    await until(async () => !!(await smokeSchedules(ctx)).find(record => record.id === daily.id)?.lastDelivery,
+      'daily automation receipt was not committed', 10_000);
     const fresh = (await automation({ action: 'list' })).tasks.find((task: any) => task.id === daily.id);
     assert.equal(fresh.status, 'active');
     assert.ok(fresh.lastDelivery);

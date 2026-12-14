@@ -218,9 +218,9 @@ for (const phase of pluginOnly ? [7, 8, 9, 10] : interactionOnly ? [11, 12] : co
       await delay(100);
     }
     await writeFile(triggerFile, 'run\n');
-    // Deployment and coding use many real processes; memory pagination persists hundreds of records.
-    // Keep per-operation deadlines and give these serial scenarios their own budget after startup.
-    const deadline = Date.now() + (phase === 27 ? 600_000 : phase === 12 || phase === 17 ? 180_000 : 60_000);
+    // Deployment uses many real processes; memory pagination persists hundreds of records one by one.
+    // Keep per-operation deadlines and budget both slow serial scenarios separately from startup.
+    const deadline = Date.now() + (phase === 27 || phase === 17 ? 600_000 : phase === 12 || phase === 21 ? 180_000 : 60_000);
     let report;
     while (!report) {
       if (guardFailure) throw new Error(guardFailure);

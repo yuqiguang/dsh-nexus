@@ -390,8 +390,11 @@ export class CodersManager {
     else {
       const key = settings.antigravity.apiKey || (antigravityPick.active === 'system' ? this.env.GEMINI_API_KEY || this.env.GOOGLE_API_KEY || '' : '');
       const env = Object.fromEntries(Object.entries(this.env).filter(([name]) => !/^GEMINI_|^GOOGLE_|^AGY_|^ANTIGRAVITY_/i.test(name)));
-      antigravity = { command: detection.antigravity[antigravityPick.active].path!, home: this.deps.layout.antigravityHome,
-        env: { ...env, ...(key ? { GEMINI_API_KEY: key } : {}) }, source: antigravityPick.active,
+      antigravity = settings.antigravity.baseUrl && !key
+        ? { error: 'Antigravity 自定义 Base URL 需要 Gemini API key；请填写密钥，或清空地址后使用 Google 登录。' }
+        : { command: detection.antigravity[antigravityPick.active].path!, home: this.deps.layout.antigravityHome,
+        env: { ...env, ...(key ? { GEMINI_API_KEY: key } : {}),
+          ...(settings.antigravity.baseUrl ? { GOOGLE_GEMINI_BASE_URL: settings.antigravity.baseUrl } : {}) }, source: antigravityPick.active,
         toolVersion: detection.antigravity[antigravityPick.active].version, ...(settings.antigravity.model ? { model: settings.antigravity.model } : {}) };
     }
     return { securityMode, reviewPolicy: settings.reviewPolicy, roots, defaultCoder: settings.defaultCoder, maxTaskMinutes: settings.maxTaskMinutes ?? 60, autoApproveSafe: settings.autoApproveSafe ?? true, allowedNetworkDomains: settings.allowedNetworkDomains, codex, claude, gemini, antigravity };
@@ -456,8 +459,9 @@ export class CodersManager {
     gemini.login = geminiKey ? `使用 Gemini API key${settings.gemini.baseUrl ? `，网关 ${settings.gemini.baseUrl}` : '，官方端点'}` : geminiOauth ? 'Google OAuth（Nexus 专用配置目录）' : '未配置凭据';
     const antigravity = status('antigravity', antigravityPick, detection.antigravity, runtime.antigravity!);
     const antigravityKey = settings.antigravity.apiKey || (antigravityPick.active === 'system' ? this.env.GEMINI_API_KEY || this.env.GOOGLE_API_KEY : '');
-    antigravity.credentialState = antigravityKey ? 'configured' : 'unknown';
-    antigravity.login = antigravityKey ? '使用 Gemini API key' : 'Google 登录使用系统密钥环，需按下方命令登录；实际状态以任务结果为准';
+    antigravity.credentialState = antigravityKey ? 'configured' : settings.antigravity.baseUrl ? 'missing' : 'unknown';
+    antigravity.login = antigravityKey ? `使用 Gemini API key${settings.antigravity.baseUrl ? `，端点 ${settings.antigravity.baseUrl}` : '，官方端点'}`
+      : settings.antigravity.baseUrl ? '自定义 Base URL 尚未配置 Gemini API key' : 'Google 登录使用系统密钥环，需按下方命令登录；实际状态以任务结果为准';
     const progress = this.deps.installer.progress();
     return {
       platform: this.deps.detect?.host?.platform ?? process.platform,

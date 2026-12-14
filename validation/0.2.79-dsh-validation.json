@@ -1,0 +1,271 @@
+{
+  "version": "0.2.79",
+  "status": "passed",
+  "checkedAt": "2026-12-14T16:48:05.680464+00:00",
+  "sourceCommit": "e5283188ffb9e0c95ec7f1015d15e9e7eee206a7",
+  "sourceDirtyWhenTested": true,
+  "sourceSha256": "2ad181414f6f5971647ea034744e04d35b0a3ce295a56ed64a6eb704755f51bf",
+  "sourceFileCount": 347,
+  "sourceHashScope": "sorted git-listed src/, test/, locale/, package.json, package-lock.json, tsconfig.json, cordis.patch.yml; path+NUL+bytes+NUL; excludes docs and verification runner scripts",
+  "runtimeAndTestsMatchOldHostSnapshot": true,
+  "platform": "linux",
+  "node": "v24.22.3",
+  "dsh": "0.3.0-rc.2",
+  "check": "passed",
+  "build": "passed",
+  "tests": {
+    "tests": 972,
+    "pass": 972,
+    "fail": 0,
+    "skipped": 0
+  },
+  "scriptTests": {
+    "tests": 10,
+    "pass": 10,
+    "fail": 0,
+    "skipped": 0
+  },
+  "compatibility": [
+    {
+      "dsh": "0.2.2-rc.5",
+      "status": "passed",
+      "steps": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "check",
+          "status": "passed"
+        },
+        {
+          "name": "build",
+          "status": "passed"
+        },
+        {
+          "name": "test",
+          "status": "passed"
+        },
+        {
+          "name": "entries",
+          "status": "passed"
+        }
+      ],
+      "tests": {
+        "tests": 972,
+        "pass": 972,
+        "fail": 0,
+        "skipped": 0
+      },
+      "clientLibraries": {
+        "react": "18.3.1",
+        "react-dom": "18.3.1"
+      }
+    }
+  ],
+  "nativeIntegration": {
+    "passed": true,
+    "phases": 26,
+    "checks": 339,
+    "execution": "combined validated phase reports; full invocation phases 1-16 plus successful group invocations for phases 17-27",
+    "phaseChecks": [
+      {
+        "phase": 1,
+        "checks": 14
+      },
+      {
+        "phase": 2,
+        "checks": 6
+      },
+      {
+        "phase": 3,
+        "checks": 15
+      },
+      {
+        "phase": 4,
+        "checks": 6
+      },
+      {
+        "phase": 5,
+        "checks": 9
+      },
+      {
+        "phase": 6,
+        "checks": 9
+      },
+      {
+        "phase": 7,
+        "checks": 24
+      },
+      {
+        "phase": 8,
+        "checks": 21
+      },
+      {
+        "phase": 9,
+        "checks": 21
+      },
+      {
+        "phase": 10,
+        "checks": 4
+      },
+      {
+        "phase": 11,
+        "checks": 12
+      },
+      {
+        "phase": 12,
+        "checks": 50
+      },
+      {
+        "phase": 13,
+        "checks": 16
+      },
+      {
+        "phase": 14,
+        "checks": 16
+      },
+      {
+        "phase": 15,
+        "checks": 7
+      },
+      {
+        "phase": 16,
+        "checks": 6
+      },
+      {
+        "phase": 17,
+        "checks": 15
+      },
+      {
+        "phase": 18,
+        "checks": 13
+      },
+      {
+        "phase": 19,
+        "checks": 6
+      },
+      {
+        "phase": 20,
+        "checks": 8
+      },
+      {
+        "phase": 21,
+        "checks": 24
+      },
+      {
+        "phase": 23,
+        "checks": 2
+      },
+      {
+        "phase": 24,
+        "checks": 6
+      },
+      {
+        "phase": 25,
+        "checks": 4
+      },
+      {
+        "phase": 26,
+        "checks": 4
+      },
+      {
+        "phase": 27,
+        "checks": 21
+      }
+    ],
+    "runGroups": [
+      {
+        "phases": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        "evidence": ".nexus/smoke/run-n9Ensq",
+        "mode": "completed phases of the full invocation"
+      },
+      {
+        "phases": [
+          17,
+          18
+        ],
+        "evidence": ".nexus/smoke/run-0kjPCX",
+        "mode": "memory group invocation"
+      },
+      {
+        "phases": [
+          19,
+          20
+        ],
+        "evidence": ".nexus/smoke/run-dx3tcX",
+        "mode": "service group invocation"
+      },
+      {
+        "phases": [
+          21
+        ],
+        "evidence": ".nexus/smoke/run-Z3E0o4",
+        "mode": "mail group invocation"
+      },
+      {
+        "phases": [
+          23,
+          24
+        ],
+        "evidence": ".nexus/smoke/run-tsq74Y",
+        "mode": "rebind group invocation"
+      },
+      {
+        "phases": [
+          25,
+          26
+        ],
+        "evidence": ".nexus/smoke/run-S0MrFu",
+        "mode": "data group invocation"
+      },
+      {
+        "phases": [
+          27
+        ],
+        "evidence": ".nexus/smoke/run-iQyGlJ",
+        "mode": "deployments group invocation"
+      }
+    ],
+    "crossPhaseChecks": {
+      "nativeSessionIdentity": true,
+      "nativeCompletedTurns": 2,
+      "channelSessionIdentity": true,
+      "channelRecoveryModelCalls": 0
+    }
+  },
+  "antigravity": {
+    "version": "1.5.30",
+    "baseUrlRouting": "passed with the installed official CLI",
+    "protocol": "Gemini streamGenerateContent",
+    "pathPrefix": "preserved",
+    "authentication": "synthetic API key sent to localhost; local fixture returns HTTP 401",
+    "secretRedaction": "passed",
+    "realModelAccount": false
+  },
+  "notTested": [
+    "real model accounts",
+    "real phone accounts",
+    "production servers",
+    "desktop visual acceptance",
+    "Windows",
+    "macOS"
+  ]
+}

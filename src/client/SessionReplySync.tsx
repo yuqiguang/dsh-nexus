@@ -25,7 +25,7 @@ function ReplySync({ sessionId, api }: { sessionId: string; api: SessionReplyApi
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const requests = useRef(0);
-  const lifetime = useRef<AbortController>();
+  const lifetime = useRef<AbortController | undefined>(undefined);
   const reload = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     const controller = new AbortController();

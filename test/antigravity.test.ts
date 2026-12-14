@@ -11,6 +11,7 @@ import { antigravityBinary, antigravityManifest, antigravityPlatform, extractAnt
 import { CoderInstaller, detectAntigravity, managedLayout, readMarker } from '../src/coders/install.js';
 import { CoderSettingsStore, defaultSettings, redact } from '../src/coders/settings.js';
 import { CodersManager } from '../src/coders/manager.js';
+import { MANAGED_PACKAGES } from '../src/coders/install-shared.js';
 import { recordAntigravityUpdate } from '../src/coders/antigravity-transcript.js';
 import { taskTranscript } from '../src/coders/transcript.js';
 import { MemoryRecords } from './helpers.js';
@@ -131,25 +132,45 @@ test('old settings retain Gemini preferences while Antigravity saves, redacts an
   original.gemini.apiKey = 'existing-gemini-secret'; delete original.antigravity; records.values.set('coders', original);
   const store = new CoderSettingsStore(records), migrated = await store.read();
   assert.equal(migrated.defaultCoder, 'gemini'); assert.equal(migrated.gemini.apiKey, 'existing-gemini-secret'); assert.equal(Object.hasOwn(original, 'antigravity'), false);
-  const saved = await store.save(3, { defaultCoder: 'antigravity', antigravity: { source: 'system', model: 'fixture-model', apiKey: 'new-agy-key' } });
+  const saved = await store.save(3, { defaultCoder: 'antigravity', antigravity: { source: 'system', model: 'fixture-model', baseUrl: ' https://gateway.example/google/ ', apiKey: 'new-agy-key' } });
+  assert.equal(saved.antigravity.baseUrl, 'https://gateway.example/google');
+  assert.equal(redact(saved).antigravity.baseUrl, saved.antigravity.baseUrl);
   assert.equal(redact(saved).antigravity.apiKeyConfigured, true); assert.ok(!JSON.stringify(redact(saved)).includes('new-agy-key'));
   const legacySave = await store.save(4, { gemini: { apiKey: '' } }); assert.equal(legacySave.antigravity.apiKey, 'new-agy-key');
+  assert.equal(legacySave.antigravity.baseUrl, saved.antigravity.baseUrl);
   await assert.rejects(store.save(4, { antigravity: { apiKey: 'stale' } }), /configuration_changed/);
   const cleared = await store.clearSecret(5, 'antigravity'); assert.equal(cleared.antigravity.apiKey, ''); assert.equal(cleared.gemini.apiKey, 'existing-gemini-secret');
+  assert.equal(cleared.antigravity.baseUrl, saved.antigravity.baseUrl);
+  for (const baseUrl of ['ftp://gateway.example', 'https://user:password@gateway.example', 'https://gateway.example?key=secret', 'https://gateway.example#fragment']) {
+    await assert.rejects(store.save(6, { antigravity: { baseUrl } }), /invalid_endpoint/);
+  }
+  const oldClient = await store.save(6, { antigravity: { model: 'other-model' } });
+  assert.equal(oldClient.antigravity.baseUrl, saved.antigravity.baseUrl, 'old clients preserve the endpoint when they omit the field');
+  assert.equal((await store.save(7, { antigravity: { baseUrl: '' } })).antigravity.baseUrl, undefined);
 });
 
 test('manager detects the official agy command, dispatches its separate runtime and rejects strict mode', { skip: process.platform === 'win32' ? 'POSIX executable fixture' : false }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'nexus-agy-manager-')); t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin'); await mkdir(bin); await writeFile(join(bin, 'agy'), '#!/bin/sh\necho "Antigravity CLI 1.5.21"\n'); await chmod(join(bin, 'agy'), 0o755);
   const layout = managedLayout(join(root, 'managed')), store = new CoderSettingsStore(new MemoryRecords());
-  await store.save(0, { defaultCoder: 'antigravity', antigravity: { source: 'system', apiKey: 'manager-key' } });
-  const manager = new CodersManager({ layout, store, installer: new CoderInstaller(layout), profileRoots: [root], env: { PATH: bin }, detect: { host, pluginSdk: async () => undefined } });
+  await store.save(0, { defaultCoder: 'antigravity', antigravity: { source: 'system', apiKey: 'manager-key', baseUrl: 'https://gateway.example/google' } });
+  const manager = new CodersManager({ layout, store, installer: new CoderInstaller(layout), profileRoots: [root], env: { PATH: bin, GOOGLE_GEMINI_BASE_URL: 'https://unselected.example', AGY_LLM_GATEWAY_URL: 'https://unselected.example' }, detect: { host, pluginSdk: async () => undefined } });
   const runtime = (await manager.runtime()).antigravity!; assert.ok(!('error' in runtime));
   assert.equal(runtime.command, join(bin, 'agy')); assert.equal(runtime.home, layout.antigravityHome); assert.equal(runtime.env.GEMINI_API_KEY, 'manager-key');
+  assert.equal(runtime.env.GOOGLE_GEMINI_BASE_URL, 'https://gateway.example/google');
+  assert.equal(runtime.env.AGY_LLM_GATEWAY_URL, undefined);
+  const prepared = await prepareAntigravityLaunch(runtime, root);
+  assert.equal(prepared.launch.env.GOOGLE_GEMINI_BASE_URL, runtime.env.GOOGLE_GEMINI_BASE_URL);
   const view = await manager.view(); assert.equal(view.antigravity.ready, true); assert.equal(view.antigravity.credentialState, 'configured'); assert.match(view.antigravityLogin!.command, /acp --login/);
   assert.deepEqual(manager.sessionHomes().antigravity, [layout.antigravityHome]);
   assert.equal('error' in (await manager.runtime('strict')).antigravity!, true);
   assert.equal((await detectAntigravity(layout, { env: { PATH: bin }, host })).system.version, '1.5.21');
+  await manager.handle('clear-secret', { revision: 1, coder: 'antigravity' });
+  assert.match(((await manager.runtime()).antigravity as { error: string }).error, /Base URL.*API key/);
+  assert.equal((await manager.view()).antigravity.credentialState, 'missing');
+  await manager.handle('save', { revision: 2, config: { antigravity: { baseUrl: '' } } });
+  const official = (await manager.runtime()).antigravity!; assert.ok(!('error' in official));
+  assert.equal(official.env.GOOGLE_GEMINI_BASE_URL, undefined, 'clearing the endpoint restores the official service without inheriting an environment override');
 });
 
 function archive(content: string, type = '0'): Buffer {
@@ -160,11 +181,11 @@ function archive(content: string, type = '0'): Buffer {
 test('native install verifies the manifest, digest, executable version and marker without invoking npm', async t => {
   const root = await mkdtemp(join(tmpdir(), 'nexus-agy-install-')); t.after(() => rm(root, { recursive: true, force: true }));
   const payload = archive('fixture executable'), sha512 = createHash('sha512').update(payload).digest('hex');
-  const version = '1.5.21', url = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/fixture.tar.gz';
+  const version = MANAGED_PACKAGES.antigravity.version, url = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/fixture.tar.gz';
   const get: typeof fetch = async input => String(input).includes('/manifests/') ? new Response(JSON.stringify({ version, url, sha512 })) : new Response(new Uint8Array(payload));
   let npm = 0; const layout = managedLayout(root);
   const installer = new CoderInstaller(layout, async () => { npm++; throw new Error('must not invoke npm'); }, async () => {}, Date.now, host, 60_000,
-    (layout, host, version, progress, signal) => installAntigravity(layout, host, version, progress, signal, { fetch: get, probe: async () => ({ ok: true, output: 'Antigravity CLI 1.5.21' }) }));
+    (layout, host, version, progress, signal) => installAntigravity(layout, host, version, progress, signal, { fetch: get, probe: async () => ({ ok: true, output: `Antigravity CLI ${version}` }) }));
   await installer.start('antigravity'); assert.equal(installer.progress()!.phase, 'installed', installer.progress()!.error); assert.equal(npm, 0);
   assert.equal(await readFile(antigravityBinary(layout, host), 'utf8'), 'fixture executable'); assert.equal((await readMarker(layout, 'antigravity'))!.version, version);
   assert.ok(!(await readdir(root)).some(name => name.startsWith('.antigravity-install-')));

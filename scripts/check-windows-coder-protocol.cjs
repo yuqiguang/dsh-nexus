@@ -48,17 +48,22 @@ async function main() {
   const { Context } = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/cordis')).href);
   const { SystemPrompt } = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/dsh-system-prompt')).href);
   const { ToolRuntime, defineTool } = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/dsh-tools')).href);
-  const { ToolCallId } = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/dsh-llm/brand')).href);
+  const { ToolCallId } = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/dsh-llm')).href);
+  const { executeNativeTool } = await import(pathToFileURL(path.join(compiled, 'src', 'dsh', 'tools.js')).href);
   const context = new Context();
   new SystemPrompt(context, {});
   const tools = new ToolRuntime(context);
+  if (typeof tools.setRoot === 'function') {
+    const { apply: installNativeRoot } = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/dsh-tool-registry-native')).href);
+    installNativeRoot(context);
+  }
   installDependencyTool(context, { source: path.join(process.env.USERPROFILE, '.dsh', 'dsh-runtimes', 'dsh-primary-runtime') });
   const originalEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/TOKEN|SECRET|PASSWORD|KEY|AUTH|PROXY|^DSH_/i.test(key)));
   let env, runtimeExecutables;
   tools.register(defineTool({ name: 'fixture_prepare_coder', description: 'Prepare local fixture environment', parameters: {},
     output: { schema: { type: 'object', additionalProperties: false, properties: { ready: { type: 'boolean', required: true } } }, render: () => [] },
     async execute(_args, exec) { const loaded = await loadCoderRuntime(context, exec, originalEnv); env = loaded.env; runtimeExecutables = loaded.executables; return { ready: true }; } }));
-  const prepared = await tools.execute({ callId: ToolCallId('fixture-runtime'), name: 'fixture_prepare_coder', arguments: {}, signal: AbortSignal.timeout(30000) });
+  const prepared = await executeNativeTool(context, 'fixture_prepare_coder', {}, { signal: AbortSignal.timeout(30000) }, ToolCallId('fixture-runtime'));
   assert.equal(prepared.isError, false, prepared.error?.message); assert.ok(env);
   await context.fiber.dispose();
   let hooks;
