@@ -156,6 +156,19 @@ test('settings use the host platform and host-generated login command, even in a
   assert.match(ui.text(), /DSH 所在电脑的 PowerShell/);
 });
 
+test('settings show a detected system Claude Code and explain a missing Agent SDK', async t => {
+  const view = initial();
+  view.claude = {
+    managed: { installed: false },
+    system: { installed: true, version: 'claude 2.1.283', path: '/usr/bin/claude', executable: '/usr/bin/claude', problem: 'claude_sdk_missing' },
+    active: 'none', fallback: false, ready: false,
+    problem: '本机已检测到 claude 2.1.283，但插件缺少 @anthropic-ai/claude-agent-sdk，无法启动。',
+  };
+  const ui = await page(t, async () => structuredClone(view));
+  assert.match(ui.text(), /系统安装：claude 2\.1\.283（缺少 Agent SDK，请安装托管版本）/);
+  assert.match(ui.text(), /本机已检测到 claude 2\.1\.283/);
+});
+
 async function page(t: TestContext, api: CoderApi, extra: Partial<Parameters<typeof CoderSettings>[0]> = {}) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator,

@@ -10,7 +10,7 @@ import { CODEX_KEY_ENV, CoderInstaller, codexConfigToml, detectClaude, detectCod
   type InstallProgress, type InstallStatus, type ManagedLayout, platformPackage, probe } from './install.js';
 import { claudeLoginInstructions, geminiLoginInstructions, antigravityLoginInstructions, type ClaudeLoginInstructions } from './login.js';
 import { ANTIGRAVITY_STRICT_PROBLEM, type AntigravityLaunch } from './antigravity-config.js';
-import { GEMINI_STRICT_PROBLEM, type GeminiLaunch } from './gemini-config.js';
+import { GEMINI_OAUTH_FILES, GEMINI_STRICT_PROBLEM, type GeminiLaunch } from './gemini-config.js';
 import { describeRule } from './habits.js';
 import { CoderSettingsStore, coderConcurrency, redact, type CoderSettingsRecord, type CoderSettingsView, type CoderSource, type CoderSecurityMode } from './settings.js';
 import type { CoderStore } from './store.js';
@@ -284,7 +284,7 @@ export class CodersManager {
 
   /** Complete managed sources wait while any installation owns the shared directory. */
   private pick(coder: CoderKind, preferred: CoderSource, detection: CoderDetection): { active: CoderSource | 'none'; fallback: boolean } {
-    const usable = (source: CoderSource) => detection[source].installed && !(source === 'managed' && this.deps.installer.installing() !== undefined);
+    const usable = (source: CoderSource) => detection[source].installed && !detection[source].problem && !(source === 'managed' && this.deps.installer.installing() !== undefined);
     if (usable(preferred)) return { active: preferred, fallback: false };
     const other: CoderSource = preferred === 'managed' ? 'system' : 'managed';
     return usable(other) ? { active: other, fallback: true } : { active: 'none', fallback: false };
@@ -317,6 +317,13 @@ export class CodersManager {
       ...(claude.baseUrl ? { ANTHROPIC_BASE_URL: claude.baseUrl } : {}),
       ...(claude.token ? (claude.authHeader === 'api-key' ? { ANTHROPIC_API_KEY: claude.token } : { ANTHROPIC_AUTH_TOKEN: claude.token }) : {}),
       ...(claude.model ? { ANTHROPIC_MODEL: claude.model } : {}) };
+  }
+
+  private async geminiOAuth(home: string): Promise<boolean> {
+    for (const name of GEMINI_OAUTH_FILES) {
+      if (await access(join(home, '.gemini', name), constants.R_OK).then(() => true, () => false)) return true;
+    }
+    return false;
   }
 
   private claudeLogin(detection: CoderDetection, source: CoderSource | 'none'): ClaudeLoginInstructions | undefined {
@@ -354,7 +361,9 @@ export class CodersManager {
     const claudePick = this.pick('claude', settings.claude.source, detection.claude);
     let claude: EffectiveRuntime['claude'];
     if (claudePick.active === 'none') claude = this.unavailable('claude', detection.claude,
-      'Claude Code 不可用：既没有完成的托管安装，插件自带的 SDK 也没有可用的 claude 命令或匹配本机的二进制。请在设置页的“编码工具”里安装。');
+      detection.claude.system.problem === 'claude_sdk_missing'
+        ? `本机已检测到 ${detection.claude.system.version}，但插件缺少 @anthropic-ai/claude-agent-sdk，无法启动。请在设置页的“编码工具”里安装托管版本。`
+        : 'Claude Code 不可用：既没有完成的托管安装，插件自带的 SDK 也没有可用的 claude 命令或匹配本机的二进制。请在设置页的“编码工具”里安装。');
     else if (claudePlatformProblem) claude = { error: claudePlatformProblem };
     else {
       await this.ensureClaudeHome();
@@ -374,7 +383,7 @@ export class CodersManager {
     else {
       await this.ensureGeminiHome(settings, geminiPick.active);
       const key = this.geminiKey(settings, geminiPick.active);
-      const oauth = await access(join(this.deps.layout.geminiHome, '.gemini', 'oauth_creds.json'), constants.R_OK).then(() => true, () => false);
+      const oauth = await this.geminiOAuth(this.deps.layout.geminiHome);
       if (!key && (!oauth || settings.gemini.baseUrl)) gemini = { error: 'Gemini CLI 还没有凭据，请填写 Gemini API key，或按设置页指引在 Nexus 专用目录登录 Google。网关需要 API key。' };
       else {
         const path = detection.gemini[geminiPick.active].path!;
@@ -453,7 +462,7 @@ export class CodersManager {
     claude.login = settings.claude.token ? `使用设置里的 token${settings.claude.baseUrl ? `，端点 ${settings.claude.baseUrl}` : '，官方端点'}`
       : claudeOauth ? 'OAuth 登录（Nexus 专用配置目录）' : '未配置凭据';
     const gemini = status('gemini', geminiPick, detection.gemini, runtime.gemini!);
-    const geminiOauth = await access(join(this.deps.layout.geminiHome, '.gemini', 'oauth_creds.json'), constants.R_OK).then(() => true, () => false);
+    const geminiOauth = await this.geminiOAuth(this.deps.layout.geminiHome);
     const geminiKey = this.geminiKey(settings, geminiPick.active === 'system' ? 'system' : 'managed');
     gemini.credentialState = geminiKey || geminiOauth && !settings.gemini.baseUrl ? 'configured' : 'missing';
     gemini.login = geminiKey ? `使用 Gemini API key${settings.gemini.baseUrl ? `，网关 ${settings.gemini.baseUrl}` : '，官方端点'}` : geminiOauth ? 'Google OAuth（Nexus 专用配置目录）' : '未配置凭据';

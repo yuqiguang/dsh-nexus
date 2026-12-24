@@ -1,5 +1,24 @@
 # 版本记录
 
+## 0.3.1 — 改进 Claude Code 检测与 Gemini CLI 0.72 凭据兼容
+
+- 系统安装的 Claude Code 现在即使插件尚未安装 Agent SDK 也会被检测并显示版本，不再误报“未安装”；运行状态会明确提示缺少 `@anthropic-ai/claude-agent-sdk`，需安装托管版本后使用。
+- Gemini CLI 的 OAuth 就绪检测、凭据复制和刷新回写兼容 0.72 系列的 `gemini-credentials.json` 加密凭据文件，继续兼容旧版 `oauth_creds.json`。
+- 同步 0.3.0 发布包中的 Windows 命令执行、ACP 工具参数提示与 `windows-runner` 错误诊断改动到源码仓库。
+
+验证：Node 24.22.3 / Linux 下通过类型检查和完整构建；全量回归 971 项通过、2 项原生 CLI 环境测试跳过、0 失败；最后重建后的设置、界面及 Gemini 回归 84 项全部通过。真实模型账号和 Windows 桌面流程未实测，由发布工作流继续验证。
+
+## 0.3.0 — 修复 Windows 下 Antigravity / Gemini 命令执行与 ACP 参数提示
+
+- 修复 Windows 下 `nexus_coder.command` 传入裸文件名 `powershell.exe` 导致 Win32 `CreateProcessW`（指定 `applicationName` 时不搜索 `PATH`）报 `ERROR_FILE_NOT_FOUND`（错误码 2）的问题，改为显式解析系统目录 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`。
+- 修复 Windows 下 `nexus_coder.command` 在精简子进程环境缺少 `SystemRoot`、`WINDIR`、`COMSPEC`、`SystemDrive`、`PATHEXT`、`TEMP`、`TMP` 时 PowerShell 5.1 启动崩溃（`0x8009001d`）或无法解析 `.exe` 命令的问题，在保持凭据过滤的前提下补齐这些系统运行变量。
+- 修复 `nexus_coder.command` 校验命令目录时未先对 `task.cwd` 做 `canonical` 规范化，导致 Windows 8.3 短路径或链接路径被误判越界的问题。
+- 在 ACP 任务指引中显式列出 `nexus_coder` 各工具参数签名（包括 `report_result({status, text})`），并在工具参数校验失败时返回预期传参格式，避免 Antigravity CLI 在禁用原生 `read_file` 后无法读取本地 MCP schema 而猜错字段名；同步修正 `read_file` 活动文案按实际工具名显示。
+- 修复 `windows-runner` 捕获进程启动/Job 异常后静默退出码 1 的问题，失败时向 `stderr` 输出简洁的 `[windows-runner]` 错误诊断。
+- 新增 `commandShell`、参数格式提示与 ACP 提示词签名的回归测试。
+
+验证：Windows 11 (build 26200) / Node 24.22.3 / DSH 0.3.0-rc.2 下，通过 `tsc --noEmit`、完整插件与客户端构建，以及 `antigravity.test.js`、`gemini.test.js`、`coder-windows-runtime.test.js`、`manifest-compat.test.js` 43 项检查（41 通过、0 失败、2 项 POSIX 夹具跳过），含 Windows 真实 `powershell.exe` + `windows-runner` 进程执行验证。Linux 全量回归与原生集成检查待推送标签后由 GitHub Actions 验收。
+
 ## 0.2.79 — DSH 0.3 适配与 Antigravity Base URL
 
 - 默认开发宿主升级到 DSH 0.3.0-rc.2，统一相关 DSH 包和锁文件，使用 Cordis 4.2.0、React/React DOM 19.3.1 与对应类型。宿主安装范围扩展到 0.2.x / 0.3.x，npm peer 保留已有预发布锚点并加入 0.3.0-rc.2。

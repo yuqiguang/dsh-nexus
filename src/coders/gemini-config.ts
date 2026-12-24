@@ -53,7 +53,8 @@ export function geminiAcpArgs(launch: Pick<GeminiLaunch, 'args' | 'model'>): str
     '--allowed-mcp-server-names', GEMINI_MCP_NAMES.join(','), ...(launch.model ? ['--model', launch.model] : [])];
 }
 
-const CREDENTIAL_FILES = ['oauth_creds.json', 'google_accounts.json'];
+export const GEMINI_OAUTH_FILES = ['oauth_creds.json', 'gemini-credentials.json'] as const;
+const CREDENTIAL_FILES = [...GEMINI_OAUTH_FILES, 'google_accounts.json'];
 const credentialWrites = new Map<string, Promise<void>>();
 async function credential(path: string): Promise<Buffer | undefined> {
   let file;
@@ -63,7 +64,11 @@ async function credential(path: string): Promise<Buffer | undefined> {
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > 64_000) throw new Error('Gemini 登录文件无效或过大。');
     const value = await file.readFile();
-    const parsed = JSON.parse(value.toString('utf8'));
+    const text = value.toString('utf8');
+    if (basename(path) === 'gemini-credentials.json' && /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/i.test(text)) return value;
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); }
+    catch { throw new Error(basename(path) === 'gemini-credentials.json' ? 'Gemini 凭据文件格式无效。' : 'Gemini 登录文件必须是 JSON 对象。'); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Gemini 登录文件必须是 JSON 对象。');
     return value;
   } finally { await file.close(); }

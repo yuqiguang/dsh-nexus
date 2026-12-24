@@ -241,6 +241,7 @@ export async function detectClaude(layout: ManagedLayout, options: DetectOptions
   const env = options.env ?? process.env;
   const run = options.probe ?? probe;
   const native = platformPackage('claude', options.host);
+  const platform = (options.host ?? hostPlatform()).platform;
   const sdkDirectory = join(layout.nodeModules, '@anthropic-ai', 'claude-agent-sdk');
   const marker = await readMarker(layout, 'claude');
   let managed: InstallStatus = { installed: false };
@@ -252,15 +253,25 @@ export async function detectClaude(layout: ManagedLayout, options: DetectOptions
   } else if (await packageVersion(sdkDirectory)) managed = { installed: false, problem: 'install_incomplete' };
   // "System" Claude Code: the plugin's own SDK drives the `claude` command on PATH, or its built-in binary when that matches this libc.
   const plugin = await (options.pluginSdk ?? pluginSdk)();
+  const cli = await onPath('claude', env, platform);
+  const executable = cli && !(platform === 'win32' && /\.(?:cmd|bat)$/i.test(cli)) ? cli : undefined;
   let system: InstallStatus = { installed: false };
   if (plugin) {
-    const cli = await onPath('claude', env, (options.host ?? hostPlatform()).platform);
-    const executable = cli && !((options.host ?? hostPlatform()).platform === 'win32' && /\.(?:cmd|bat)$/i.test(cli)) ? cli : undefined;
     const result = executable ? await run(executable, ['--version'], env) : undefined;
     const cliVersion = result?.ok ? parseClaudeVersion(result.output) : undefined;
     if (executable && cliVersion) system = { installed: true, version: `claude ${cliVersion}（SDK ${plugin.version}）`, path: plugin.path, executable };
     else if (await exists(join(dirname(plugin.path), '..', '..', native.name, native.binary), constants.X_OK)) system = { installed: true, version: `SDK ${plugin.version} 内置`, path: plugin.path };
     else system = { installed: false, version: `SDK ${plugin.version}`, path: plugin.path, problem: cli && !executable ? 'windows_launcher_unsupported' : cli ? 'version_check_failed' : 'claude_cli_missing' };
+  } else if (executable) {
+    // The CLI is visible even when the plugin SDK is absent, so the settings
+    // page can report what is installed and why it cannot start yet.
+    const result = await run(executable, ['--version'], env);
+    const cliVersion = result?.ok ? parseClaudeVersion(result.output) : undefined;
+    system = cliVersion
+      ? { installed: true, version: `claude ${cliVersion}`, path: executable, executable, problem: 'claude_sdk_missing' }
+      : { installed: false, path: executable, problem: 'version_check_failed' };
+  } else if (cli) {
+    system = { installed: false, path: cli, problem: 'windows_launcher_unsupported' };
   }
   return { managed, system };
 }

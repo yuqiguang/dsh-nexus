@@ -32,7 +32,7 @@ export interface AcpProfile<L extends AcpLaunch> {
 }
 
 type Rpc = { id?: number | string; method?: string; params?: Record<string, any>; result?: any; error?: { code?: number; message?: string } };
-const RESULT_GUIDANCE = '\n[ACP 任务接口]\n使用 nexus_coder 的 read_file、write_file、replace_text、command 执行项目工作；它们将完整请求交给 DSH 监工审核。需要用户决定时调用 ask_question 并等待原用户回答。结束时必须以 report_result 作为最后一个工具调用，提供 completed、needs_input 或 blocked 状态与明确结果，然后结束回合。未完成目标不能报告 completed；不要把可选建议当作阻塞问题。任务的最终验收仍由宿主独立运行。';
+const RESULT_GUIDANCE = '\n[ACP 任务接口]\n使用 nexus_coder 的 read_file({path})、write_file({path, content})、replace_text({path, old_text, new_text})、command({command, directory?}) 执行项目工作；它们将完整请求交给 DSH 监工审核。需要用户决定时调用 ask_question({question, options?, multi_select?}) 并等待原用户回答。结束时必须以 report_result({status, text}) 作为最后一个工具调用，其中 status 为 completed、needs_input 或 blocked，text 为明确结果说明，然后结束回合。未完成目标不能报告 completed；不要把可选建议当作阻塞问题。任务的最终验收仍由宿主独立运行。';
 
 /** ACP owns the native conversation; the private MCP bridges own every project operation and native question. */
 export function runAcpTask<L extends AcpLaunch>(task: TaskRecord, deps: AcpRunDeps<L>, profile: AcpProfile<L>): CoderRun {
@@ -146,7 +146,7 @@ export function runAcpTask<L extends AcpLaunch>(task: TaskRecord, deps: AcpRunDe
       })();
       void reading.catch(() => finish({ status: 'failed', providerFailure: { kind: 'network' }, detail: `${name} ACP 输出连接中断。`, result: lastText }));
       session = (async (): Promise<CoderOutcome> => {
-        const initialized = await send('initialize', { protocolVersion: 1, clientInfo: { name: 'dsh-nexus', version: '0.2.72' }, clientCapabilities: {} }, 60_000);
+        const initialized = await send('initialize', { protocolVersion: 1, clientInfo: { name: 'dsh-nexus', version: '0.3.0' }, clientCapabilities: {} }, 60_000);
         if (initialized?.protocolVersion !== 1) throw new Error(`${name} 未确认支持 ACP 协议版本 1。`);
         await profile.initialize?.(send, initialized, deps.launch);
         if (task.coderSessionId && initialized.agentCapabilities?.loadSession !== true) throw new Error(`此 ${name} 版本不支持原会话恢复。`);

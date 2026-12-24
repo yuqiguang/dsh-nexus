@@ -39,20 +39,24 @@ function poll(): void {
       if (process.connected) process.send?.({ type: 'nexus-job-empty' }, () => process.exit(code));
       else process.exit(code);
     }
-  } catch { fail(); }
+  } catch (error) { fail(error); }
 }
-function fail(): void {
+function fail(error?: unknown): void {
   failed = true;
+  if (error !== undefined) {
+    try { process.stderr.write(`[windows-runner] ${error instanceof Error ? error.message : String(error)}\n`); }
+    catch { /* stderr may already be closed */ }
+  }
   try { stop(); } catch { /* closing the Job is the final cleanup */ }
   close(); process.exit(1);
 }
-process.on('disconnect', () => { try { stop(); if (!owned) process.exit(1); } catch { fail(); } });
-process.on('SIGTERM', () => { try { stop(); } catch { fail(); } });
-process.on('SIGINT', () => { try { stop(); } catch { fail(); } });
+process.on('disconnect', () => { try { stop(); if (!owned) process.exit(1); } catch (error) { fail(error); } });
+process.on('SIGTERM', () => { try { stop(); } catch (error) { fail(error); } });
+process.on('SIGINT', () => { try { stop(); } catch (error) { fail(error); } });
 const startup = setTimeout(() => process.exit(1), 10_000);
 process.on('message', async (message: unknown) => {
   if (message && typeof message === 'object' && 'stop' in message) {
-    try { stop(); } catch { fail(); } return;
+    try { stop(); } catch (error) { fail(error); } return;
   }
   if (owned || timer || stopping) return;
   // Only the parent owns this private channel. No task-controlled input is decoded here.
@@ -66,5 +70,5 @@ process.on('message', async (message: unknown) => {
     const spec = message as Request;
     owned = native.spawnCurrentTokenJobProcess(api, { ...spec, applicationName: spec.command,
       stdio: { stdin: 0, stdout: 1, stderr: 2 } });
-  } catch { fail(); }
+  } catch (error) { fail(error); }
 });

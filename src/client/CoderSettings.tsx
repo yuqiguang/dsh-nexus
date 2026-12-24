@@ -31,6 +31,7 @@ const taskStatus: Record<string, string> = { queued: '排队中', running: '运�
   completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' };
 const problems: Record<string, string> = { binary_missing: '缺少可执行文件', platform_package_missing: '缺少匹配本机的平台包', version_check_failed: '无法读取版本',
   install_incomplete: '安装未完成', claude_cli_missing: '缺少 claude 命令和匹配本机的内置二进制',
+  claude_sdk_missing: '缺少 Agent SDK，请安装托管版本',
   windows_launcher_unsupported: '检测到命令包装脚本，但无法定位 Windows 原生程序；请使用托管安装' };
 
 interface VersionDraft { managedVersion: string; versionChoice: 'recommended' | 'custom' }
@@ -78,7 +79,9 @@ function ManagedVersion({ coder, value, disabled, change }: {
 }
 
 function Install({ label, status }: { label: string; status: InstallStatus }) {
-  return <span>{label}：{status.installed ? `${status.version ?? '已安装'}` : status.problem ? `${status.version ?? ''} ${problems[status.problem] ?? status.problem}`.trim() : '未安装'}</span>;
+  const version = status.version ?? (status.installed ? '已安装' : '');
+  const detail = status.problem ? `（${problems[status.problem] ?? status.problem}）` : '';
+  return <span>{label}：{version || '未安装'}{detail}</span>;
 }
 
 function Status({ coder, status }: { coder: CoderKind; status: CoderStatusView }) {

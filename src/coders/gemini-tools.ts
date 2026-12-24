@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open } from 'node:fs/promises';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve, win32 } from 'node:path';
 import { z } from 'zod';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -37,6 +37,24 @@ const descriptions: Record<keyof typeof schemas, string> = {
   ask_question: 'Ask the task owner a blocking question using DSH native questions and the original channel. Wait for the answer instead of guessing or starting another task.',
   report_result: 'Report the structured result as the LAST tool call, then end the turn. completed means all requested coding work and self-checks finished; needs_input asks a blocking clarification; blocked explains why execution cannot proceed. This does not bypass independent DSH verification.',
 };
+const signatures = {
+  read_file: '{"path": string}',
+  write_file: '{"path": string, "content": string}',
+  replace_text: '{"path": string, "old_text": string, "new_text": string}',
+  command: '{"command": string, "directory"?: string}',
+  ask_question: '{"question": string, "options"?: [{"label": string, "description"?: string}], "multi_select"?: boolean}',
+  report_result: '{"status": "completed" | "needs_input" | "blocked", "text": string}',
+};
+/** CreateProcessW with explicit applicationName does not search PATH; resolve the system Windows PowerShell path explicitly. */
+export function commandShell(platform = process.platform, env = process.env): string {
+  if (platform !== 'win32') return '/bin/sh';
+  const root = env.SystemRoot || env.WINDIR || process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  return win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+function invalidArgumentMessage(coderName: string, name: string): string {
+  const expected = Object.hasOwn(signatures, name) ? `请按格式传参：${signatures[name as keyof typeof signatures]}` : '';
+  return `无效的 ${coderName} 工具参数。${expected}`;
+}
 
 export interface GeminiToolsDeps {
   env: NodeJS.ProcessEnv;
@@ -52,7 +70,14 @@ export interface GeminiToolsDeps {
 async function runCommand(command: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<{ ok: boolean; output: string }> {
   signal.throwIfAborted();
   const cleanEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !/TOKEN|SECRET|PASSWORD|KEY|AUTH|PROXY|^DSH_|^GEMINI_|^GOOGLE_|^(?:BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP)$/i.test(key)));
-  const child = spawnTaskProcess(process.platform === 'win32' ? 'powershell.exe' : '/bin/sh',
+  if (process.platform === 'win32') {
+    const existing = new Set(Object.keys(cleanEnv).map(key => key.toLowerCase()));
+    for (const key of ['SystemRoot', 'WINDIR', 'COMSPEC', 'SystemDrive', 'PATHEXT', 'TEMP', 'TMP']) {
+      const value = process.env[key];
+      if (value && !existing.has(key.toLowerCase())) cleanEnv[key] = value;
+    }
+  }
+  const child = spawnTaskProcess(commandShell(process.platform, cleanEnv),
     process.platform === 'win32' ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command], cwd, cleanEnv);
   child.stdin.end();
   return new Promise(resolvePromise => {
@@ -108,7 +133,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
       if (!stat.isFile() || stat.size > MAX_FILE_BYTES || task.permissions?.securityMode !== 'full' && stat.nlink !== 1) throw new Error('只能读取不超过 1 MiB 的普通文件；链接文件需要先核对。');
       const value = await file.readFile({ encoding: 'utf8', signal: active });
       if (Buffer.byteLength(value) > MAX_FILE_BYTES) throw new Error('文件超过读取上限。');
-      deps.onActivity?.(`Gemini 读取：${relative(task.cwd, real) || basename(real)}`);
+      deps.onActivity?.(`${coderName} 读取：${relative(task.cwd, real) || basename(real)}`);
       deps.onSuccess?.('file-read');
       return value;
     } finally { await file.close(); }
@@ -168,7 +193,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
         return '替换已完成。';
       }
       const directory = await canonical(resolve(task.cwd, input.directory ?? '.'));
-      if (!isInside(task.cwd, directory)) throw new Error('命令目录必须在任务目录内。');
+      if (!isInside(await canonical(task.cwd), directory)) throw new Error('命令目录必须在任务目录内。');
       await authorized('Bash', { command: input.command, cwd: directory }, active);
       if (await canonical(resolve(task.cwd, input.directory ?? '.')) !== directory) throw new Error('命令目录在审核期间发生变化。');
       deps.onActivity?.(`${coderName} 命令：${redact(input.command).slice(0, 160)}`);
@@ -198,7 +223,7 @@ export async function createGeminiToolsBridge(task: TaskRecord, deps: GeminiTool
         const call = (async () => {
           const name = request.params.name as keyof typeof schemas;
           const parsed = Object.hasOwn(schemas, name) ? schemas[name].safeParse(request.params.arguments ?? {}) : undefined;
-          if (!parsed?.success) return { isError: true, content: [{ type: 'text' as const, text: `无效的 ${coderName} 工具参数。` }] };
+          if (!parsed?.success) return { isError: true, content: [{ type: 'text' as const, text: invalidArgumentMessage(coderName, name) }] };
           const active = AbortSignal.any([lifetime, extra.signal]);
           try { return { content: [{ type: 'text' as const, text: await execute(name, parsed.data, active, order) }] }; }
           catch (error) { return { isError: true, content: [{ type: 'text' as const, text: active.aborted ? '任务操作已取消。' : redact((error as Error).message).slice(0, 2000) }] }; }

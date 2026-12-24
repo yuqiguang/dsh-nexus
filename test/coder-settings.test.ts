@@ -220,6 +220,8 @@ test('detection trusts only complete managed installs and reads system installs 
   claude = await detectClaude(layout, { env: noPath, host, pluginSdk: plugin });
   assert.deepEqual(claude.system, { installed: false, version: 'SDK 0.3.273', path: join(sdkRoot, '@anthropic-ai', 'claude-agent-sdk', 'sdk.mjs'), problem: 'claude_cli_missing' });
   const cli = await fakeCli('claude', '2.1.258 (Claude Code)');
+  claude = await detectClaude(layout, { env: { PATH: cli }, host, pluginSdk: none });
+  assert.deepEqual(claude.system, { installed: true, version: 'claude 2.1.258', path: join(cli, 'claude'), executable: join(cli, 'claude'), problem: 'claude_sdk_missing' });
   claude = await detectClaude(layout, { env: { PATH: cli }, host, pluginSdk: plugin });
   assert.deepEqual(claude.system, { installed: true, version: 'claude 2.1.258（SDK 0.3.273）', path: join(sdkRoot, '@anthropic-ai', 'claude-agent-sdk', 'sdk.mjs'), executable: join(cli, 'claude') });
   await mkdir(join(sdkRoot, '@anthropic-ai', 'claude-agent-sdk-linux-x64'), { recursive: true });
@@ -439,6 +441,10 @@ test('the manager falls back from the preferred source, explains what is missing
   assert.deepEqual(view.effectiveRoots, ['/srv/profile']);
   const sdkOnly = await manager({ pluginSdk: true });
   assert.deepEqual([(await sdkOnly.manager.view()).claude.active, (await sdkOnly.manager.view()).claude.system.problem], ['none', 'claude_cli_missing'], 'an SDK without a usable binary is not a system install');
+  const cliOnly = await manager({ claudeOnPath: true });
+  view = await cliOnly.manager.view();
+  assert.deepEqual([view.claude.active, view.claude.ready, view.claude.system.installed, view.claude.system.version], ['none', false, true, 'claude 2.1.258']);
+  assert.match(view.claude.problem!, /缺少 @anthropic-ai\/claude-agent-sdk/);
   const system = await manager({ codexOnPath: true, claudeOnPath: true, pluginSdk: true });
   view = await system.manager.view();
   assert.deepEqual([view.codex.active, view.codex.fallback, view.codex.ready, view.codex.login], ['system', true, true, 'Logged in using an API key - sk-abc***xyz']);
@@ -855,4 +861,15 @@ test('Gemini system fallback uses the DSH environment key and installation RPC h
   assert.equal((await m.manager.view()).gemini.managed.version, '0.71.2');
   runtime = (await m.manager.runtime()).gemini!;
   assert.ok(!('error' in runtime)); assert.equal(runtime.source, 'managed'); assert.equal(runtime.env.GEMINI_API_KEY, 'configured-key');
+});
+
+test('Gemini OAuth also recognizes the newer encrypted credential file in Nexus home', async t => {
+  const m = await manager({ managedGemini: true });
+  t.after(async () => { await rm(m.root, { recursive: true, force: true }); await rm(m.bin, { recursive: true, force: true }); });
+  await mkdir(join(m.layout.geminiHome, '.gemini'), { recursive: true });
+  await writeFile(join(m.layout.geminiHome, '.gemini/gemini-credentials.json'), 'deadbeef:00ff:abcd', { mode: 0o600 });
+  const view = await m.manager.view();
+  assert.equal(view.gemini.credentialState, 'configured');
+  const runtime = (await m.manager.runtime()).gemini!;
+  assert.ok(!('error' in runtime)); assert.equal(runtime.authMethod, 'oauth-personal');
 });

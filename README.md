@@ -4,7 +4,7 @@
 
 基于 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness)，在桌面端、微信和飞书中安排、跟进与验收本机编码任务。你可以交代目标，让本机 Codex、Claude Code、Gemini CLI 或 Antigravity CLI 执行，查看进度、回答关键问题，再根据验证结果继续修改，并把已验收的项目产物发布到 Linux 服务器。
 
-Nexus 是第三方插件，通过公开接口接入 DSH 的模型、原生会话、后台任务、审批和恢复服务。当前版本为 **0.2.79**，允许安装于 **DSH 0.2.x / 0.3.x（含预发布版）**，默认开发宿主为 `0.3.0-rc.2`。旧版 `0.2.2-rc.5` 保留兼容检查，预览版 `0.2.3-alpha.3` 的历史完整基线为 0.2.76；旧版 `0.2.1-rc.2` 的历史完整基线为 0.2.73。安装范围中的其他版本和未来版本仍需按接口变化回归验证。插件从 0.2.51 起正式发布。本机 DSH 和编码工具需要保持运行；手机渠道用于远程交互。
+Nexus 是第三方插件，通过公开接口接入 DSH 的模型、原生会话、后台任务、审批和恢复服务。当前版本为 **0.3.1**，允许安装于 **DSH 0.2.x / 0.3.x（含预发布版）**，默认开发宿主为 `0.3.0-rc.2`。旧版 `0.2.2-rc.5` 保留兼容检查，预览版 `0.2.3-alpha.3` 的历史完整基线为 0.2.76；旧版 `0.2.1-rc.2` 的历史完整基线为 0.2.73。安装范围中的其他版本和未来版本仍需按接口变化回归验证。插件从 0.2.51 起正式发布。本机 DSH 和编码工具需要保持运行；手机渠道用于远程交互。
 
 插件列表的名称与简介随 DSH 界面语言显示中文或英文：中文名为“Nexus 个人编码助理”，英文名为“Nexus for DSH”。安装预览提供中英双语简介。DSH 同时展示技术标识 `dsh-nexus`，以及 `dsh-nexus/memory` 等组件入口；从 0.2.32 起，安装包名和 GitHub 仓库名统一为 `dsh-nexus`；已有 `nexus-next` 安装需按[迁移说明](RENAME.md)替换旧包。组件 ID 与数据存储标识保持不变。
 
@@ -80,7 +80,7 @@ Antigravity CLI（反重力）可通过托管安装或系统 `agy` 执行编码�
 
 ### Gemini CLI
 
-在 **设置 → 编码工具 → Gemini CLI** 选择托管或系统安装，填写 Gemini API key，或在 DSH 所在电脑执行页面给出的登录命令，选择 Google 登录。Google OAuth 保存到 Nexus 专用目录；系统安装也可读取 DSH 启动环境中的 `GEMINI_API_KEY` / `GOOGLE_API_KEY`。兼容网关必须提供 Google Gemini 协议与 API key。保存后可将 Gemini 设为默认，或在 `coder_task` 指定 `"coder": "gemini"`。
+在 **设置 → 编码工具 → Gemini CLI** 选择托管或系统安装，填写 Gemini API key，或在 DSH 所在电脑执行页面给出的登录命令，选择 Google 登录。Google OAuth 保存到 Nexus 专用目录，兼容旧版 `oauth_creds.json` 与 0.72 系列的 `gemini-credentials.json`；系统安装也可读取 DSH 启动环境中的 `GEMINI_API_KEY` / `GOOGLE_API_KEY`。兼容网关必须提供 Google Gemini 协议与 API key。保存后可将 Gemini 设为默认，或在 `coder_task` 指定 `"coder": "gemini"`。
 
 Gemini 通过 ACP 管理原生会话，使用 Nexus 工具读写文件、执行前台命令、提问和报告结果，操作继续经过 DSH 审核，完成后独立验收。过程侧栏读取原生 JSONL 会话记录；已保存的过程仍可在工具卸载、退出登录或更改新任务权限后查看。恢复核对完整会话 ID 与项目，不能恢复时明确失败；运行中调整需先取消，再用原任务的 `resume_task_id` 续接。
 
@@ -323,9 +323,13 @@ npm run build
 npm pack
 ```
 
-安装包包含编译后的插件、客户端设置页、配置层、许可证、发布说明、验证记录和 SSH 示例。账号、会话、工作区和测试文件不随安装包分发。**0.2.79 的 GitHub 版本附件和固定入口使用同一份安装包**；后续发布到 npm 时复用该附件。维护者打包和发布步骤见 [PUBLISHING.md](PUBLISHING.md)。
+安装包包含编译后的插件、客户端设置页、配置层、许可证、发布说明、验证记录和 SSH 示例。账号、会话、工作区和测试文件不随安装包分发。**0.3.1 的 GitHub 版本附件和固定入口使用同一份安装包**；后续发布到 npm 时复用该附件。维护者打包和发布步骤见 [PUBLISHING.md](PUBLISHING.md)。
 
 ## 验证
+
+**0.3.1（2026-12-24）**：Claude Code 系统安装缺少 Agent SDK 时仍显示检测到的版本和明确原因；Gemini CLI 支持 0.72 系列的 `gemini-credentials.json` 凭据复制、刷新回写和就绪检测；补齐 0.3.0 基线中的 Windows 命令执行与 ACP 提示改动。Node 24.22.3 / Linux 下通过类型检查、完整构建和全量回归（971 通过、2 跳过、0 失败），重建后设置、界面及 Gemini 回归 84 项通过。真实模型账号、Google 登录和 Windows 桌面流程未实测。
+
+**0.3.0（2026-12-15）**：修复 Windows 下 Antigravity / Gemini 命令执行（完整 PowerShell 路径、必要系统环境变量、规范化目录校验）、ACP 参数签名提示与 `windows-runner` 错误输出。Windows 11 / Node 24.22.3 / DSH 0.3.0-rc.2 下通过类型检查、完整构建及 43 项针对性测试（41 通过、0 失败、2 项 POSIX 夹具跳过）；Linux 全量回归与原生集成检查待发版工作流验收。
 
 **0.2.79（2026-12-15）**：Node 24.22.3 / Linux 下，DSH 0.3.0-rc.2 与隔离环境中的 0.2.2-rc.5 各通过类型检查、构建和 972 项回归，零失败、零跳过；另有 10 项脚本检查通过。新版宿主按完整运行的前 16 阶段与后续分组复验汇总，26 阶段、339 项原生集成检查全部通过，包含编码审批与续接、提醒、记忆、组件启停、数据恢复及回环 SSH 发布与回退。官方 Gemini 0.71.1 使用本地假模型响应；Antigravity 1.5.30 使用本地 HTTP 服务验证实际 Base URL 请求、路径前缀、API key 与认证失败脱敏。真实账号、生产服务器、桌面视觉及 Windows/macOS 未实测。见 [0.2.79 验证记录](validation/0.2.79-dsh-validation.json)。
 
